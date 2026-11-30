@@ -23,3 +23,10 @@ that ships with a vendor launcher, telemetry and no Google services.
 
 ## Not in git
 Firmware backup info, packet captures, DNS logs, third-party APKs and signing keys stay local (see `.gitignore`).
+
+## Installed on the TV (30 Nov 2026)
+- Smart Home launcher is the home app (HOME role); Zeasn launcher removed for user 0 (restore: see `debloat_undo.sh`)
+- TV Bridge enabled; it re-enables itself at boot
+- Vendor power service whitelist (`/mnt/vendor/odm_ext/etc/tvconfig/whitelist_config.xml`) includes both apps, so they are not force-stopped on app switches. Original kept as `whitelist_config.xml.orig`
+- Boot screen: `bootscreen/build/bootup_stm.bmp` → `/mnt/vendor/odm_ext/logo_files/bootup_stm.bmp` (made with `match_logo_header.py`), `bootscreen/build/bootanimation.zip` → `/mnt/vendor/odm_ext/etc/tvconfig/bootanimation.zip`. Originals are in `tv_backup/odm_ext_originals/` on the Mac (not in git)
+- Wi‑Fi off permanently (`persist.stm.wifi.isenable=false`); TV on Ethernet at 192.168.1.130
