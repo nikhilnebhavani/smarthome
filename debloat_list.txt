@@ -1,0 +1,21 @@
+# Package                                         # Why it's safe to disable
+com.zeasn.deviceportal.asdprovider.xym_hisi351    # Zeasn device portal / updater service (telemetry, runs at boot)
+com.stellamore.tvhotel                            # Hotel-mode app
+com.stm.factorytest                               # Factory test app
+com.stellamore.guide                              # First-boot setup guide (setup already complete)
+com.example.textreading                           # Text-file reader
+com.droidlogic.otaupgrade                         # Vendor OTA updater (stops updates overwriting our changes)
+com.droidlogic.miracast                           # Screen-mirroring receiver (re-enable if you use it)
+com.android.providers.calendar                    # Calendar storage (no calendar on a TV)
+com.android.healthconnect.controller              # Health Connect
+com.android.health.connect.backuprestore          # Health Connect backup
+com.android.federatedcompute.services             # Federated ML (tracking-related)
+com.android.ondevicepersonalization.services      # Ad personalisation
+com.android.adservices.api                        # Android ad services / ad ID
+com.android.dynsystem                             # Dynamic system updates
+com.android.managedprovisioning                   # Work-profile setup
+com.android.devicelockcontroller                  # Device-lock for financed phones
+com.android.htmlviewer                            # HTML viewer
+com.android.hotspot2.osulogin                     # Passpoint hotspot login
+com.android.nearby.halfsheet                      # Nearby share popups
+com.android.companiondevicemanager                # Companion device pairing (phones/watches)

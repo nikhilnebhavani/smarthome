@@ -1,0 +1,20 @@
+# Private / device data: never commit
+tv_backup/
+captures/
+dnslogs/
+apks/
+
+# Signing keys (launcher key is ours; AOSP platform test key is downloaded by the build)
+*.keystore
+*.jks
+keys/
+
+# Build output
+**/build/
+
+# Unrelated local files in this folder
+.venv/
+compress_pdf.py
+requirements.txt
+__pycache__/
+.DS_Store
