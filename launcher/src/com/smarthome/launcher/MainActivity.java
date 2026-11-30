@@ -4,6 +4,8 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -38,12 +40,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,34 +63,43 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Smart Home launcher: a light, private home screen for Android TV.
+ * Nebhavani's TV home screen ("Direction B · Minimal").
  *
- * Rows: Inputs (HDMI/AV/Live TV), Apps (reorderable, hideable), Quick settings.
- * Long-press OK (or the Menu key) on an app for: move, hide, app info, uninstall.
- * Animations run only on focus changes and once on first open, so the idle screen costs nothing.
- * Plain framework views (no AndroidX) to keep RAM low on a 512 MB TV.
+ * One screen, no scrolling: clock header, Most used (sorted by real usage), Inputs,
+ * an "All apps" entry (full grid with move/hide/uninstall), and Quick settings.
+ * Monochrome UI; app logos keep their colours and the focused app glows in its own colour.
+ * Animations run only on focus changes and once on first open. Plain framework views (no
+ * AndroidX) to keep RAM low on a 512 MB TV.
  */
 public class MainActivity extends Activity {
 
-    // Sizes in dp
-    private static final int APP_W = 216, APP_H = 122, SMALL_W = 176, SMALL_H = 100, GAP = 9;
+    // Sizes in dp (the TV renders at 1280x720, density 1)
+    private static final int SIDE = 44, CARD_W = 186, APP_H = 100, INPUT_H = 86, QUICK_H = 84;
+    private static final int GLOW = 6, MOST_USED = 6, ALL_COLS = 6;
     // Palette: black & white only (app logos keep their own colours)
-    private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF8C8C8C, ACCENT = 0xFFFFFFFF, GOOD = 0xFFFFFFFF,
-            CARD = 0xFF151515, CARD_RAISED = 0xFF1E1E1E, PILL = 0x1AFFFFFF;
+    private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF9A9A9A, CARD = 0xFF151515, CARD_LIT = 0xFF242424,
+            PILL = 0x1FFFFFFF;
 
     private static final String LIVE_TV_PKG = "com.droidlogic.android.tv";
     private static final String TV_SETTINGS = "com.android.tv.settings";
+    /** Preferred order for apps that have not been used yet. Matched as substrings of the package. */
+    private static final String[] FAVOURITES = {"youtube", "netflix", "amazonvideo", "hotstar", "xstream",
+            "smarttube", "videomanager"};
+    /** System helpers that never belong in "Most used" (they still show in All apps). */
+    private static final String[] NOT_FAVOURITE = {"com.android.inputmethod", "com.droidlogic", "com.example.",
+            "de.szalkowski", "com.android.tv.settings", "com.android.settings", "com.stellamore", "zeasn",
+            "com.android.documentsui", "com.android.quicksearchbox", "com.aurora.store"};
 
     private SharedPreferences prefs;
     private PackageManager pm;
-    private ScrollView scroll;
-    private LinearLayout inputsRow, quickRow;
-    private GridLayout appsGrid;
-    private TextView greeting, netText, ramText, inputsTitle, freeRamSub;
+    private FrameLayout root;
+    private LinearLayout home, mostRow, inputsRow, quickRow;
+    private TextView greeting, netText, ramText, inputsTitle;
     private ImageView netIcon;
-    private View ramFill;
-    private boolean showHidden = false;
-    private boolean entranceDone = false;
+    private View allAppsButton;
+    private FrameLayout allAppsPage;
+    private GridLayout allGrid;
+    private boolean showHidden = false, entranceDone = false;
     private final List<View> sections = new ArrayList<>();
     private final List<App> allApps = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -104,12 +114,12 @@ public class MainActivity extends Activity {
         handler.postDelayed(ramTick, 5000);
     }
 
-    /** Reloads the app grid when apps are installed, removed or updated. */
+    /** Reloads apps when they are installed, removed or updated. */
     private class PackageReceiver extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) { loadApps(); }
     }
 
-    /** Keeps the network indicator current. */
+    /** Keeps the network pill current. */
     private class NetCallback extends ConnectivityManager.NetworkCallback {
         @Override public void onAvailable(Network n) { runOnUiThread(MainActivity.this::updateNet); }
         @Override public void onLost(Network n) { runOnUiThread(MainActivity.this::updateNet); }
@@ -120,7 +130,7 @@ public class MainActivity extends Activity {
         String pkg, label;
         ComponentName comp;
         Drawable banner, icon;
-        int tint, accent;
+        int accent;
         boolean leanback;
     }
 
@@ -137,7 +147,7 @@ public class MainActivity extends Activity {
         buildQuickRow();
         registerPackageReceiver();
         registerNetwork();
-        focusFirstApp();
+        focusFirst();
     }
 
     @Override
@@ -146,10 +156,11 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(ramTick);
         handler.post(ramTick);
         greeting.setText(greetingText());
+        renderMostUsed();            // usage may have changed while another app was open
         loadInputs();
         updateNet();
         View f = getCurrentFocus();
-        if (f == null || !f.isAttachedToWindow()) focusFirstApp();
+        if (f == null || !f.isAttachedToWindow()) focusFirst();
         if (!entranceDone) playEntrance();
     }
 
@@ -166,16 +177,18 @@ public class MainActivity extends Activity {
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCallback); } catch (Exception ignored) { }
     }
 
-    /** Home pressed while already home: jump back to the top. */
+    /** Home pressed while already home: close All apps and go back to the first tile. */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        goTop();
+        closeAllApps(false);
+        focusFirst();
     }
 
     @Override
     public void onBackPressed() {
-        goTop(); // a launcher never closes
+        if (allAppsPage.getVisibility() == View.VISIBLE) closeAllApps(true);
+        else focusFirst();   // a launcher never closes
     }
 
     @Override
@@ -193,57 +206,51 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- layout
 
     private View buildUi() {
-        scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundResource(R.drawable.bg);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setFocusable(false);
+        root = new FrameLayout(this);
+        root.setBackgroundResource(R.drawable.bg);
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(60), dp(34), dp(60), dp(56));
-        col.setClipChildren(false);
-        col.setClipToPadding(false);
-        scroll.addView(col, new ScrollView.LayoutParams(-1, -2));
+        home = new LinearLayout(this);
+        home.setOrientation(LinearLayout.VERTICAL);
+        home.setPadding(dp(SIDE), dp(24), dp(SIDE), dp(16));
+        home.setClipChildren(false);
+        home.setClipToPadding(false);
+        root.addView(home, new FrameLayout.LayoutParams(-1, -1));
 
-        col.addView(buildHeader());
+        home.addView(buildHeader());
+        sectionTitle(home, "Most used");
+        mostRow = row(home);
+        inputsTitle = sectionTitle(home, "Inputs");
+        inputsRow = row(home);
+        allAppsButton = buildAllAppsButton();
+        home.addView(allAppsButton, new LinearLayout.LayoutParams(-2, -2));
+        sections.add(allAppsButton);
+        sectionTitle(home, "Quick settings");
+        quickRow = row(home);
 
-        inputsTitle = sectionTitle(col, "Inputs");
-        inputsRow = row(col);
-
-        sectionTitle(col, "Apps");
-        appsGrid = new GridLayout(this);
-        appsGrid.setClipChildren(false);
-        appsGrid.setClipToPadding(false);
-        int avail = getResources().getDisplayMetrics().widthPixels - dp(120);
-        appsGrid.setColumnCount(Math.max(3, avail / (dp(APP_W) + dp(GAP * 2))));
-        col.addView(appsGrid);
-        sections.add(appsGrid);
-
-        sectionTitle(col, "Quick settings");
-        quickRow = row(col);
-        return scroll;
+        root.addView(buildAllAppsPage(), new FrameLayout.LayoutParams(-1, -1));
+        return root;
     }
 
     private View buildHeader() {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.TOP);
-        header.setPadding(dp(GAP), 0, dp(GAP), dp(6));
+        header.setPadding(dp(GLOW), 0, dp(GLOW), dp(2));
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        greeting = text("", 17, MUTED, "sans-serif-medium");
-        greeting.setLetterSpacing(0.04f);
+        greeting = text("", 17, TEXT, "sans-serif-medium");
+        greeting.setLetterSpacing(0.06f);
         TextClock time = new TextClock(this);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
-        styleText(time, 62, TEXT, "sans-serif-light");
+        styleText(time, 82, TEXT, "sans-serif-thin");
         time.setIncludeFontPadding(false);
+        time.setPadding(0, dp(2), 0, 0);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
-        styleText(date, 17, MUTED, "sans-serif");
+        styleText(date, 19, TEXT, "sans-serif");
         left.addView(greeting);
         left.addView(time);
         left.addView(date);
@@ -251,38 +258,26 @@ public class MainActivity extends Activity {
 
         LinearLayout pills = new LinearLayout(this);
         pills.setOrientation(LinearLayout.HORIZONTAL);
-        pills.setPadding(0, dp(8), 0, 0);
-
-        // Network pill
+        pills.setPadding(0, dp(4), 0, 0);
         LinearLayout net = pill();
         netIcon = new ImageView(this);
         netIcon.setImageTintList(ColorStateList.valueOf(TEXT));
-        net.addView(netIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        netText = text("", 14, TEXT, "sans-serif-medium");
-        netText.setPadding(dp(8), 0, 0, 0);
+        net.addView(netIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        netText = text("", 16, TEXT, "sans-serif-medium");
+        netText.setPadding(dp(10), 0, 0, 0);
         net.addView(netText);
         pills.addView(net);
-
-        // RAM pill with a small usage bar
         LinearLayout ram = pill();
         ImageView ramIcon = new ImageView(this);
-        ramIcon.setImageResource(R.drawable.ic_memory);
+        ramIcon.setImageResource(R.drawable.ic_storage);
         ramIcon.setImageTintList(ColorStateList.valueOf(TEXT));
-        ram.addView(ramIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        FrameLayout track = new FrameLayout(this);
-        track.setBackground(rounded(0x33FFFFFF, 3));
-        ramFill = new View(this);
-        ramFill.setBackground(rounded(ACCENT, 3));
-        track.addView(ramFill, new FrameLayout.LayoutParams(0, -1));
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(64), dp(6));
-        tl.setMargins(dp(10), 0, dp(10), 0);
-        ram.addView(track, tl);
-        ramText = text("", 14, TEXT, "sans-serif-medium");
+        ram.addView(ramIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        ramText = text("", 16, TEXT, "sans-serif-medium");
+        ramText.setPadding(dp(10), 0, 0, 0);
         ram.addView(ramText);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
-        rl.setMarginStart(dp(10));
+        rl.setMarginStart(dp(12));
         pills.addView(ram, rl);
-
         header.addView(pills);
         sections.add(header);
         return header;
@@ -292,124 +287,155 @@ public class MainActivity extends Activity {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.HORIZONTAL);
         p.setGravity(Gravity.CENTER_VERTICAL);
-        p.setPadding(dp(14), dp(9), dp(16), dp(9));
-        p.setBackground(rounded(PILL, 20));
+        p.setPadding(dp(18), dp(10), dp(20), dp(10));
+        p.setBackground(rounded(PILL, 24));
         return p;
     }
 
     private TextView sectionTitle(LinearLayout parent, String t) {
-        TextView tv = text(t, 19, 0xE6FFFFFF, "sans-serif-medium");
-        tv.setPadding(dp(GAP), dp(26), 0, dp(2));
+        TextView tv = text(t, 20, TEXT, "sans-serif-medium");
+        tv.setPadding(dp(GLOW), dp(10), 0, dp(0));
         parent.addView(tv);
         sections.add(tv);
         return tv;
     }
 
     private LinearLayout row(LinearLayout parent) {
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setClipChildren(false);
-        hs.setClipToPadding(false);
-        hs.setFocusable(false);
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setClipChildren(false);
         r.setClipToPadding(false);
-        hs.addView(r);
-        parent.addView(hs);
-        sections.add(hs);
+        parent.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        sections.add(r);
         return r;
     }
 
-    /**
-     * A focusable card with its label underneath. Banner apps fill the card with their banner;
-     * others show their icon centred. App artwork keeps its own colours; when focused, the card
-     * glows in the app's accent colour (pass accent 0 for plain white focus).
-     */
-    private View tile(int wDp, int hDp, Drawable banner, Drawable icon, boolean tintIcon, int bg, int accent,
-                      String title, String sub, View.OnClickListener click, View.OnLongClickListener longClick) {
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setClipChildren(false);
-        wrap.setClipToPadding(false);
-        wrap.setPadding(dp(GAP), dp(GAP), dp(GAP), dp(GAP));
-
-        FrameLayout card = new FrameLayout(this);
-        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{lighten(bg, 0.10f), bg});
-        cardBg.setCornerRadius(dp(16));
-        card.setBackground(cardBg);
-        card.setForeground(getDrawable(R.drawable.focus_ring));
-        card.setClipToOutline(true);
-        card.setFocusable(true);
-        card.setClickable(true);
-
-        if (banner != null) {
-            ImageView iv = new ImageView(this);
-            iv.setImageDrawable(banner);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        } else {
-            LinearLayout inner = new LinearLayout(this);
-            inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setGravity(Gravity.CENTER);
-            if (icon != null) {
-                ImageView iv = new ImageView(this);
-                iv.setImageDrawable(icon);
-                if (tintIcon) iv.setImageTintList(ColorStateList.valueOf(TEXT));
-                int s = hDp >= APP_H ? 52 : 30;
-                inner.addView(iv, new LinearLayout.LayoutParams(dp(s), dp(s)));
-            }
-            if (sub != null) {
-                TextView s = text(sub, 12, GOOD, "sans-serif-medium");
-                s.setGravity(Gravity.CENTER);
-                s.setPadding(0, dp(6), 0, 0);
-                inner.addView(s);
-                if (card.getTag() == null) card.setTag(s);
-            }
-            card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
-        }
-
-        TextView label = text(title, 14, TEXT, "sans-serif-medium");
-        label.setSingleLine(true);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setPadding(dp(4), dp(8), dp(4), 0);
-        label.setAlpha(0.62f);
-
-        card.setOnClickListener(click);
-        if (longClick != null) card.setOnLongClickListener(longClick);
-        final DecelerateInterpolator out = new DecelerateInterpolator();
-        final OvershootInterpolator in = new OvershootInterpolator(1.4f);
-        // Accent glow: the card's shadow takes the app's colour and its background warms towards it.
-        final int[] rest = {lighten(bg, 0.10f), bg};
-        final int[] lit = accent != 0 ? new int[]{mix(accent, Color.BLACK, 0.35f), mix(accent, Color.BLACK, 0.68f)} : rest;
-        if (accent != 0 && Build.VERSION.SDK_INT >= 28) {
-            card.setOutlineSpotShadowColor(accent);
-            card.setOutlineAmbientShadowColor(accent);
-        }
-        final ValueAnimator[] running = new ValueAnimator[1];
-        card.setOnFocusChangeListener((v, focused) -> {
-            float s = focused ? 1.09f : 1f;
-            v.animate().scaleX(s).scaleY(s).translationZ(focused ? dp(18) : 0)
-                    .setInterpolator(focused ? in : out).setDuration(focused ? 240 : 160).start();
-            label.animate().alpha(focused ? 1f : 0.62f).setDuration(160).start();
-            if (accent != 0) {
-                if (running[0] != null) running[0].cancel();
-                ValueAnimator va = ValueAnimator.ofFloat(focused ? 0f : 1f, focused ? 1f : 0f);
-                va.setDuration(focused ? 220 : 160);
-                va.addUpdateListener(an -> {
-                    float t = (float) an.getAnimatedValue();
-                    cardBg.setColors(new int[]{mix(rest[0], lit[0], t), mix(rest[1], lit[1], t)});
-                });
-                va.start();
-                running[0] = va;
-            }
+    /** "All apps ›" text button; white pill when focused. */
+    private View buildAllAppsButton() {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(14), dp(6), dp(10), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        TextView t = text("All apps", 20, TEXT, "sans-serif-medium");
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chevron);
+        chev.setImageTintList(ColorStateList.valueOf(TEXT));
+        b.addView(t);
+        b.addView(chev, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        b.setFocusable(true);
+        b.setClickable(true);
+        b.setOnClickListener(v -> openAllApps());
+        GradientDrawable bg = rounded(0x00FFFFFF, 20);
+        b.setBackground(bg);
+        b.setOnFocusChangeListener((v, focused) -> {
+            bg.setColor(focused ? 0xFFFFFFFF : 0x00FFFFFF);
+            int c = focused ? Color.BLACK : TEXT;
+            t.setTextColor(c);
+            chev.setImageTintList(ColorStateList.valueOf(c));
+            v.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(150).start();
         });
-
-        wrap.addView(card, new LinearLayout.LayoutParams(dp(wDp), dp(hDp)));
-        wrap.addView(label, new LinearLayout.LayoutParams(dp(wDp), -2));
-        wrap.setTag(card);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(0, dp(8), 0, 0);
+        wrap.addView(b, lp);
+        wrap.setTag(b);
         return wrap;
+    }
+
+    // ---------------------------------------------------------------- cards
+
+    /**
+     * A focusable rounded card inside a holder that leaves room for its glow. On focus the card
+     * grows slightly, gets a white outline, and (for apps) a ring and tint in the app's colour.
+     */
+    private FrameLayout card(int wDp, int hDp, View content, int accent,
+                             View.OnClickListener click, View.OnLongClickListener longClick) {
+        FrameLayout holder = new FrameLayout(this);
+        holder.setClipChildren(false);
+        holder.setClipToPadding(false);
+
+        View glow = new View(this);
+        GradientDrawable glowBg = new GradientDrawable();
+        glowBg.setCornerRadius(dp(22));
+        glowBg.setStroke(dp(GLOW), withAlpha(accent != 0 ? accent : Color.WHITE, accent != 0 ? 0.55f : 0.18f));
+        glow.setBackground(glowBg);
+        glow.setAlpha(0f);
+        holder.addView(glow, new FrameLayout.LayoutParams(dp(wDp + GLOW * 2), dp(hDp + GLOW * 2)));
+
+        FrameLayout c = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(CARD);
+        bg.setCornerRadius(dp(16));
+        c.setBackground(bg);
+        c.setForeground(getDrawable(R.drawable.focus_ring));
+        c.setClipToOutline(true);
+        c.setFocusable(true);
+        c.setClickable(true);
+        c.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(wDp), dp(hDp));
+        clp.setMargins(dp(GLOW), dp(GLOW), dp(GLOW), dp(GLOW));
+        holder.addView(c, clp);
+
+        c.setOnClickListener(click);
+        if (longClick != null) c.setOnLongClickListener(longClick);
+        final int lit = accent != 0 ? mix(accent, Color.BLACK, 0.72f) : CARD_LIT;
+        final DecelerateInterpolator out = new DecelerateInterpolator();
+        final OvershootInterpolator in = new OvershootInterpolator(1.3f);
+        final ValueAnimator[] running = new ValueAnimator[1];
+        c.setOnFocusChangeListener((v, focused) -> {
+            float s = focused ? 1.06f : 1f;
+            v.animate().scaleX(s).scaleY(s).setInterpolator(focused ? in : out).setDuration(focused ? 220 : 150).start();
+            glow.animate().alpha(focused ? 1f : 0f).scaleX(s).scaleY(s).setDuration(focused ? 220 : 150).start();
+            if (running[0] != null) running[0].cancel();
+            ValueAnimator va = ValueAnimator.ofFloat(focused ? 0f : 1f, focused ? 1f : 0f);
+            va.setDuration(focused ? 200 : 150);
+            va.addUpdateListener(an -> bg.setColor(mix(CARD, lit, (float) an.getAnimatedValue())));
+            va.start();
+            running[0] = va;
+        });
+        holder.setTag(c);
+        return holder;
+    }
+
+    /** App card content: the app's TV banner, or its icon and name side by side. */
+    private View appContent(App a) {
+        if (a.banner != null) {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(a.banner);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            return iv;
+        }
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER);
+        l.setPadding(dp(12), 0, dp(12), 0);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(a.icon);
+        l.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView t = text(a.label, 17, TEXT, "sans-serif-medium");
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setPadding(dp(10), 0, 0, 0);
+        l.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        return l;
+    }
+
+    /** Icon above a label (inputs and quick settings). */
+    private View iconContent(int iconRes, String label) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(iconRes);
+        iv.setImageTintList(ColorStateList.valueOf(TEXT));
+        l.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView t = text(label, 17, TEXT, "sans-serif");
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setPadding(dp(8), dp(8), dp(8), 0);
+        l.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        return l;
     }
 
     /** One-time fade-and-rise of each section when the launcher first appears. */
@@ -419,8 +445,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < sections.size(); i++) {
             View v = sections.get(i);
             v.setAlpha(0f);
-            v.setTranslationY(dp(18));
-            v.animate().alpha(1f).translationY(0).setStartDelay(60L * i).setDuration(380)
+            v.setTranslationY(dp(16));
+            v.animate().alpha(1f).translationY(0).setStartDelay(45L * i).setDuration(340)
                     .setInterpolator(ease).withLayer().start();
         }
     }
@@ -443,7 +469,8 @@ public class MainActivity extends Activity {
             if (ib >= 0) return 1;
             return a.label.compareToIgnoreCase(b.label);
         });
-        renderApps(null);
+        renderMostUsed();
+        if (allAppsPage != null && allAppsPage.getVisibility() == View.VISIBLE) renderAllApps(null);
     }
 
     private void addQuery(Map<String, App> map, String category, boolean leanback) {
@@ -458,125 +485,197 @@ public class MainActivity extends Activity {
             a.leanback = leanback;
             Drawable banner = ai.loadBanner(pm);
             if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
-            if (!hasContent(banner)) banner = null;   // some apps declare an empty/transparent banner
+            if (!hasContent(banner)) banner = null;   // some apps declare an empty/gradient banner
             a.banner = banner;
             if (banner == null) a.icon = ri.loadIcon(pm);
-            a.tint = CARD;
             a.accent = accentFor(banner != null ? banner : a.icon);
             map.put(a.pkg, a);
         }
     }
 
-    /** Draws a drawable small and samples it, returning the pixels (or null if it can't be drawn). */
-    private static int[] sample(Drawable d, int w, int h) {
-        if (d == null || d.getIntrinsicWidth() == 0 || d.getIntrinsicHeight() == 0) return null;
-        try {
-            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(b);
-            android.graphics.Rect old = d.copyBounds();
-            d.setBounds(0, 0, w, h);
-            d.draw(c);
-            d.setBounds(old);
-            int[] px = new int[w * h];
-            b.getPixels(px, 0, w, 0, 0, w, h);
-            b.recycle();
-            return px;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** False for banners that are missing, fully transparent or one flat colour (shows as a blank tile). */
-    private static boolean hasContent(Drawable d) {
-        // A banner that is only a colour/gradient shape has no logo (e.g. Activity Launcher's).
-        if (d instanceof GradientDrawable || d instanceof android.graphics.drawable.ColorDrawable
-                || d instanceof android.graphics.drawable.ShapeDrawable) return false;
-        int[] px = sample(d, 32, 18);
-        if (px == null) return false;
-        int opaque = 0, min = 255 * 3, max = 0;
-        for (int p : px) {
-            if (Color.alpha(p) < 40) continue;
-            opaque++;
-            int sum = Color.red(p) + Color.green(p) + Color.blue(p);
-            min = Math.min(min, sum);
-            max = Math.max(max, sum);
-        }
-        return opaque > px.length / 4 && max - min > 30;
-    }
-
-    /** The app's most saturated colour, brightened, for its focus glow; 0 if the art is grey. */
-    private static int accentFor(Drawable d) {
-        int[] px = sample(d, 24, 24);
-        if (px == null) return 0;
-        float[] hsv = new float[3];
-        float bestScore = 0;
-        long r = 0, g = 0, bl = 0, n = 0;
-        for (int p : px) {
-            if (Color.alpha(p) < 160) continue;
-            Color.colorToHSV(p, hsv);
-            if (hsv[1] < 0.35f || hsv[2] < 0.25f) continue;      // skip greys, whites, near-blacks
-            float score = hsv[1] * hsv[2];
-            if (score > bestScore * 0.8f) {
-                r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
-                bestScore = Math.max(bestScore, score);
-            }
-        }
-        if (n == 0) return 0;
-        int avg = Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
-        Color.colorToHSV(avg, hsv);
-        hsv[1] = Math.min(1f, hsv[1] * 1.1f);
-        hsv[2] = Math.max(0.75f, hsv[2]);
-        return Color.HSVToColor(hsv);
-    }
-
-    private void renderApps(String focusPkg) {
-        appsGrid.removeAllViews();
+    /** Most used: real usage (Android usage stats + launches from this home screen), then favourites. */
+    private void renderMostUsed() {
+        if (mostRow == null) return;
         Set<String> hidden = prefs.getStringSet("hidden", Collections.emptySet());
-        View toFocus = null;
+        Map<String, Long> usage = usageTimes();
+        List<App> pick = new ArrayList<>(), helpers = new ArrayList<>();
         for (App a : allApps) {
-            boolean isHidden = hidden.contains(a.pkg);
-            if (isHidden && !showHidden) continue;
-            View t = tile(APP_W, APP_H, a.banner, a.icon, false, a.tint, a.accent, a.label, isHidden ? "hidden" : null,
-                    v -> launch(a), v -> { appMenu(a); return true; });
-            if (isHidden) t.setAlpha(0.5f);
-            appsGrid.addView(t);
-            if (a.pkg.equals(focusPkg)) toFocus = (View) t.getTag();
+            if (hidden.contains(a.pkg)) continue;
+            (isHelper(a.pkg) ? helpers : pick).add(a);
         }
-        if (toFocus != null) {
-            final View f = toFocus;
-            f.post(f::requestFocus);
+        java.util.Comparator<App> byUse = (a, b) -> {
+            long sa = score(a.pkg, usage), sb = score(b.pkg, usage);
+            if (sa != sb) return sa > sb ? -1 : 1;
+            int fa = favouriteRank(a.pkg), fb = favouriteRank(b.pkg);
+            if (fa != fb) return fa - fb;
+            return a.label.compareToIgnoreCase(b.label);
+        };
+        Collections.sort(pick, byUse);
+        Collections.sort(helpers, byUse);
+        pick.addAll(helpers);           // fill free slots so the row is never empty
+        View focused = getCurrentFocus();
+        String focusedPkg = focused != null && mostRow.indexOfChild((View) focused.getParent()) >= 0
+                ? (String) ((View) focused.getParent()).getContentDescription() : null;
+        mostRow.removeAllViews();
+        View refocus = null;
+        for (int i = 0; i < Math.min(MOST_USED, pick.size()); i++) {
+            App a = pick.get(i);
+            FrameLayout h = card(CARD_W, APP_H, appContent(a), a.accent, v -> launch(a), v -> { appMenu(a, false); return true; });
+            h.setContentDescription(a.pkg);
+            mostRow.addView(h);
+            if (a.pkg.equals(focusedPkg)) refocus = (View) h.getTag();
         }
+        if (refocus != null) { final View f = refocus; f.post(f::requestFocus); }
+    }
+
+    private long score(String pkg, Map<String, Long> usage) {
+        Long fg = usage.get(pkg);
+        return (fg == null ? 0 : fg) + prefs.getInt("n_" + pkg, 0) * 120_000L;
+    }
+
+    private static int favouriteRank(String pkg) {
+        for (int i = 0; i < FAVOURITES.length; i++) if (pkg.toLowerCase().contains(FAVOURITES[i])) return i;
+        return FAVOURITES.length;
+    }
+
+    private static boolean isHelper(String pkg) {
+        for (String p : NOT_FAVOURITE) if (pkg.startsWith(p) || pkg.contains(p)) return true;
+        return false;
+    }
+
+    /** Foreground time per app over the last 30 days (needs the usage-access app-op; empty if not granted). */
+    private Map<String, Long> usageTimes() {
+        Map<String, Long> out = new HashMap<>();
+        try {
+            UsageStatsManager usm = getSystemService(UsageStatsManager.class);
+            long now = System.currentTimeMillis();
+            Map<String, UsageStats> m = usm.queryAndAggregateUsageStats(now - 30L * 24 * 3600 * 1000, now);
+            if (m != null) for (Map.Entry<String, UsageStats> e : m.entrySet()) out.put(e.getKey(), e.getValue().getTotalTimeInForeground());
+        } catch (Exception ignored) { }
+        return out;
     }
 
     private void launch(App a) {
+        prefs.edit().putInt("n_" + a.pkg, prefs.getInt("n_" + a.pkg, 0) + 1).apply();
         Intent i = a.leanback ? pm.getLeanbackLaunchIntentForPackage(a.pkg) : pm.getLaunchIntentForPackage(a.pkg);
         if (i == null) i = new Intent(Intent.ACTION_MAIN).setComponent(a.comp);
         start(i);
     }
 
-    private void appMenu(App a) {
+    // ---------------------------------------------------------------- all apps page
+
+    private View buildAllAppsPage() {
+        allAppsPage = new FrameLayout(this);
+        allAppsPage.setBackgroundColor(0xF2000000);
+        allAppsPage.setVisibility(View.GONE);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipToPadding(false);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(SIDE), dp(30), dp(SIDE), dp(40));
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.BOTTOM);
+        TextView title = text("All apps", 34, TEXT, "sans-serif-light");
+        title.setPadding(dp(GLOW), 0, 0, 0);
+        TextView hint = text("Hold OK for options  ·  Back to close", 15, MUTED, "sans-serif");
+        hint.setPadding(dp(20), 0, 0, dp(6));
+        titleRow.addView(title);
+        titleRow.addView(hint);
+        col.addView(titleRow);
+        allGrid = new GridLayout(this);
+        allGrid.setColumnCount(ALL_COLS);
+        allGrid.setClipChildren(false);
+        allGrid.setClipToPadding(false);
+        allGrid.setPadding(0, dp(14), 0, 0);
+        col.addView(allGrid);
+        sv.addView(col);
+        allAppsPage.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        return allAppsPage;
+    }
+
+    private void openAllApps() {
+        renderAllApps(null);
+        allAppsPage.setAlpha(0f);
+        allAppsPage.setVisibility(View.VISIBLE);
+        allAppsPage.animate().alpha(1f).setDuration(180).start();
+        home.setFocusable(false);
+        setHomeFocusable(false);
+        if (allGrid.getChildCount() > 0) {
+            View c = (View) allGrid.getChildAt(0).getTag();
+            c.post(c::requestFocus);
+        }
+    }
+
+    private void closeAllApps(boolean animate) {
+        if (allAppsPage.getVisibility() != View.VISIBLE) return;
+        setHomeFocusable(true);
+        if (animate) {
+            allAppsPage.animate().alpha(0f).setDuration(150).withEndAction(() -> allAppsPage.setVisibility(View.GONE)).start();
+        } else {
+            allAppsPage.setVisibility(View.GONE);
+        }
+        View b = (View) allAppsButton.getTag();
+        b.post(b::requestFocus);
+    }
+
+    /** Keeps D-pad focus inside the All apps page while it is open. */
+    private void setHomeFocusable(boolean on) {
+        home.setDescendantFocusability(on ? LinearLayout.FOCUS_AFTER_DESCENDANTS : LinearLayout.FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    private void renderAllApps(String focusPkg) {
+        allGrid.removeAllViews();
+        Set<String> hidden = prefs.getStringSet("hidden", Collections.emptySet());
+        View toFocus = null;
+        for (App a : allApps) {
+            boolean isHidden = hidden.contains(a.pkg);
+            if (isHidden && !showHidden) continue;
+            FrameLayout h = card(CARD_W, APP_H, appContent(a), a.accent, v -> launch(a), v -> { appMenu(a, true); return true; });
+            if (isHidden) h.setAlpha(0.45f);
+            allGrid.addView(h);
+            if (a.pkg.equals(focusPkg)) toFocus = (View) h.getTag();
+        }
+        int hiddenCount = hidden.size();
+        if (hiddenCount > 0 || showHidden) {
+            String t = showHidden ? "Hide hidden apps" : "Show hidden (" + hiddenCount + ")";
+            allGrid.addView(card(CARD_W, APP_H, iconContent(R.drawable.ic_visibility, t), 0, v -> {
+                showHidden = !showHidden;
+                renderAllApps(null);
+                View c = (View) allGrid.getChildAt(0).getTag();
+                c.post(c::requestFocus);
+            }, null));
+        }
+        if (toFocus != null) { final View f = toFocus; f.post(f::requestFocus); }
+    }
+
+    private void appMenu(App a, boolean inAllApps) {
         Set<String> hidden = new HashSet<>(prefs.getStringSet("hidden", Collections.emptySet()));
         boolean isHidden = hidden.contains(a.pkg);
-        String[] items = {"Move to first", "Move left", "Move right",
-                isHidden ? "Unhide" : "Hide", "App info", "Uninstall"};
+        List<String> items = new ArrayList<>();
+        if (inAllApps) items.addAll(Arrays.asList("Move to first", "Move left", "Move right"));
+        items.addAll(Arrays.asList(isHidden ? "Unhide" : "Hide", "App info", "Uninstall"));
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(a.label)
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0: move(a, 0); break;
-                        case 1: move(a, -1); break;
-                        case 2: move(a, 1); break;
-                        case 3:
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    switch (items.get(which)) {
+                        case "Move to first": move(a, 0); break;
+                        case "Move left": move(a, -1); break;
+                        case "Move right": move(a, 1); break;
+                        case "Hide":
+                        case "Unhide":
                             if (isHidden) hidden.remove(a.pkg); else hidden.add(a.pkg);
                             prefs.edit().putStringSet("hidden", hidden).apply();
-                            renderApps(isHidden || showHidden ? a.pkg : null);
-                            if (!isHidden && !showHidden) focusFirstApp();
-                            buildQuickRow();
+                            renderMostUsed();
+                            if (inAllApps) renderAllApps(isHidden || showHidden ? a.pkg : null);
+                            if (!isHidden && !showHidden) focusFirst();
                             break;
-                        case 4:
+                        case "App info":
                             start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg)));
                             break;
-                        case 5:
+                        case "Uninstall":
                             start(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + a.pkg)));
                             break;
                     }
@@ -584,7 +683,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** delta 0 = move to first; -1/+1 = swap with the next visible neighbour. */
+    /** delta 0 = move to first; -1/+1 = swap with the next visible neighbour (All apps order). */
     private void move(App a, int delta) {
         Set<String> hidden = prefs.getStringSet("hidden", Collections.emptySet());
         int i = allApps.indexOf(a), j;
@@ -603,7 +702,7 @@ public class MainActivity extends Activity {
             sb.append(x.pkg);
         }
         prefs.edit().putString("order", sb.toString()).apply();
-        renderApps(a.pkg);
+        renderAllApps(a.pkg);
     }
 
     private List<String> getOrder() {
@@ -614,6 +713,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- inputs
 
     private void loadInputs() {
+        if (inputsRow == null) return;
         inputsRow.removeAllViews();
         int count = 0;
         try {
@@ -625,13 +725,16 @@ public class MainActivity extends Activity {
                 for (TvInputInfo info : list) {
                     if (info.isHidden(this)) continue;
                     CharSequence custom = info.loadCustomLabel(this);
-                    String label = String.valueOf(!TextUtils.isEmpty(custom) ? custom : info.loadLabel(this));
+                    String label = prettyInput(String.valueOf(!TextUtils.isEmpty(custom) ? custom : info.loadLabel(this)));
                     Intent intent;
                     int icon = R.drawable.ic_input;
                     if (info.isPassthroughInput()) {
                         intent = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(info.getId()));
+                        try {
+                            if (tim.getInputState(info.getId()) == TvInputManager.INPUT_STATE_CONNECTED) label += " • connected";
+                        } catch (Exception ignored) { }
                     } else {
-                        // All tuner inputs (ATV/DTV) collapse into one "Live TV" tile.
+                        // All tuner inputs (ATV/DTV) collapse into one "Live TV" card.
                         if (liveAdded) continue;
                         Intent live = pm.getLaunchIntentForPackage(LIVE_TV_PKG);
                         if (live == null) live = pm.getLeanbackLaunchIntentForPackage(LIVE_TV_PKG);
@@ -641,20 +744,22 @@ public class MainActivity extends Activity {
                         icon = R.drawable.ic_live_tv;
                         liveAdded = true;
                     }
-                    String sub = null;
-                    try {
-                        if (info.isPassthroughInput()
-                                && tim.getInputState(info.getId()) == TvInputManager.INPUT_STATE_CONNECTED) sub = "● connected";
-                    } catch (Exception ignored) { }
                     final Intent target = intent;
-                    inputsRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(icon), true, CARD, 0, label, sub, v -> start(target), null));
+                    inputsRow.addView(card(CARD_W, INPUT_H, iconContent(icon, label), 0, v -> start(target), null));
                     count++;
                 }
             }
         } catch (Exception ignored) { }
         int vis = count > 0 ? View.VISIBLE : View.GONE;
         inputsTitle.setVisibility(vis);
-        ((View) inputsRow.getParent()).setVisibility(vis);
+        inputsRow.setVisibility(vis);
+    }
+
+    /** "HDMI1" -> "HDMI 1", "AV1" -> "AV". */
+    private static String prettyInput(String s) {
+        s = s.replaceAll("^HDMI(\\d)", "HDMI $1");
+        if (s.matches("AV1?")) s = "AV";
+        return s;
     }
 
     private static int rank(TvInputInfo i) {
@@ -672,31 +777,17 @@ public class MainActivity extends Activity {
 
     private void buildQuickRow() {
         quickRow.removeAllViews();
-        View ram = tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_memory), true, CARD_RAISED, 0,
-                "Free up RAM", ramSubText(), v -> freeRam(), null);
-        freeRamSub = (TextView) ((View) ram.getTag()).getTag();
-        quickRow.addView(ram);
+        quickRow.addView(card(CARD_W, QUICK_H, iconContent(R.drawable.ic_broom, "Free up RAM"), 0, v -> freeRam(), null));
         quick("Settings", R.drawable.ic_settings, component(TV_SETTINGS, ".MainSettings"), new Intent(Settings.ACTION_SETTINGS));
         quick("Network", R.drawable.ic_wifi, component(TV_SETTINGS, ".connectivity.NetworkActivity"), new Intent(Settings.ACTION_WIFI_SETTINGS));
         quick("Picture & Sound", R.drawable.ic_picture, component(TV_SETTINGS, ".device.displaysound.DisplaySoundActivity"), new Intent(Settings.ACTION_DISPLAY_SETTINGS));
         quick("Manage apps", R.drawable.ic_apps, component(TV_SETTINGS, ".device.apps.AppsActivity"), new Intent(Settings.ACTION_APPLICATION_SETTINGS));
         Intent files = pm.getLaunchIntentForPackage("com.stellamore.filemanager");
         if (files != null) quick("Files", R.drawable.ic_folder, files, files);
-
-        int hiddenCount = prefs.getStringSet("hidden", Collections.emptySet()).size();
-        if (hiddenCount > 0 || showHidden) {
-            String t = showHidden ? "Hide hidden apps" : "Hidden apps (" + hiddenCount + ")";
-            quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_visibility), true, CARD, 0, t, null, v -> {
-                showHidden = !showHidden;
-                renderApps(null);
-                buildQuickRow();
-                focusFirstApp();
-            }, null));
-        }
     }
 
     private void quick(String title, int iconRes, Intent primary, Intent fallback) {
-        quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(iconRes), true, CARD, 0, title, null, v -> {
+        quickRow.addView(card(CARD_W, QUICK_H, iconContent(iconRes, title), 0, v -> {
             if (!tryStart(primary)) start(fallback);
         }, null));
     }
@@ -743,28 +834,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateRam() {
-        ActivityManager am = getSystemService(ActivityManager.class);
-        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-        am.getMemoryInfo(mi);
-        long free = availMb(am), total = Math.max(1, mi.totalMem >> 20);
-        ramText.setText(free + " MB free");
-        float used = 1f - Math.min(1f, free / (float) total);
-        int target = Math.round(dp(64) * used);
-        ViewGroup.LayoutParams lp = ramFill.getLayoutParams();
-        if (lp.width != target) {
-            ValueAnimator va = ValueAnimator.ofInt(lp.width, target);
-            va.setDuration(400);
-            va.addUpdateListener(an -> {
-                lp.width = (int) an.getAnimatedValue();
-                ramFill.setLayoutParams(lp);
-            });
-            va.start();
-        }
-        if (freeRamSub != null) freeRamSub.setText(ramSubText());
-    }
-
-    private String ramSubText() {
-        return availMb(getSystemService(ActivityManager.class)) + " MB free";
+        ramText.setText(availMb(getSystemService(ActivityManager.class)) + " MB free");
     }
 
     /**
@@ -792,10 +862,73 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Freeing memory…", Toast.LENGTH_SHORT).show();
         handler.postDelayed(() -> {
             long after = availMb(am);
-            Toast.makeText(this, "Freed " + Math.max(0, after - before) + " MB · " + after + " MB free now",
+            Toast.makeText(this, "Freed " + Math.max(0, after - before) + " MB · " + after + " MB free",
                     Toast.LENGTH_LONG).show();
             updateRam();
         }, 1500);
+    }
+
+    // ---------------------------------------------------------------- artwork helpers
+
+    /** Draws a drawable small and samples it, returning the pixels (or null if it can't be drawn). */
+    private static int[] sample(Drawable d, int w, int h) {
+        if (d == null || d.getIntrinsicWidth() == 0 || d.getIntrinsicHeight() == 0) return null;
+        try {
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            android.graphics.Rect old = d.copyBounds();
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            d.setBounds(old);
+            int[] px = new int[w * h];
+            b.getPixels(px, 0, w, 0, 0, w, h);
+            b.recycle();
+            return px;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** False for banners that are missing, transparent, one flat colour, or only a gradient shape. */
+    private static boolean hasContent(Drawable d) {
+        if (d instanceof GradientDrawable || d instanceof android.graphics.drawable.ColorDrawable
+                || d instanceof android.graphics.drawable.ShapeDrawable) return false;
+        int[] px = sample(d, 32, 18);
+        if (px == null) return false;
+        int opaque = 0, min = 255 * 3, max = 0;
+        for (int p : px) {
+            if (Color.alpha(p) < 40) continue;
+            opaque++;
+            int sum = Color.red(p) + Color.green(p) + Color.blue(p);
+            min = Math.min(min, sum);
+            max = Math.max(max, sum);
+        }
+        return opaque > px.length / 4 && max - min > 30;
+    }
+
+    /** The app's most saturated colour, brightened, for its focus glow; 0 if the art is grey. */
+    private static int accentFor(Drawable d) {
+        int[] px = sample(d, 24, 24);
+        if (px == null) return 0;
+        float[] hsv = new float[3];
+        float bestScore = 0;
+        long r = 0, g = 0, bl = 0, n = 0;
+        for (int p : px) {
+            if (Color.alpha(p) < 160) continue;
+            Color.colorToHSV(p, hsv);
+            if (hsv[1] < 0.35f || hsv[2] < 0.25f) continue;      // skip greys, whites, near-blacks
+            float score = hsv[1] * hsv[2];
+            if (score > bestScore * 0.8f) {
+                r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
+                bestScore = Math.max(bestScore, score);
+            }
+        }
+        if (n == 0) return 0;
+        int avg = Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
+        Color.colorToHSV(avg, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 1.1f);
+        hsv[2] = Math.max(0.75f, hsv[2]);
+        return Color.HSVToColor(hsv);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -823,14 +956,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void goTop() {
-        scroll.smoothScrollTo(0, 0);
-        focusFirstApp();
-    }
-
-    private void focusFirstApp() {
-        if (appsGrid.getChildCount() > 0) {
-            View c = (View) appsGrid.getChildAt(0).getTag();
+    private void focusFirst() {
+        if (mostRow != null && mostRow.getChildCount() > 0) {
+            View c = (View) mostRow.getChildAt(0).getTag();
             c.post(c::requestFocus);
         }
     }
@@ -855,15 +983,15 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private static int withAlpha(int c, float a) {
+        return (Math.round(a * 255) << 24) | (c & 0x00FFFFFF);
+    }
+
     private static int mix(int a, int b, float t) {
         return Color.rgb(
                 Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),
                 Math.round(Color.green(a) * (1 - t) + Color.green(b) * t),
                 Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
-    }
-
-    private static int lighten(int c, float t) {
-        return mix(c, Color.WHITE, t);
     }
 
     private int dp(int v) {
