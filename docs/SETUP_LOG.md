@@ -99,3 +99,10 @@ A plain-language history of the project (30 Nov – 1 Dec 2026). For the current
 ### 15. Security audit
 - Full check of ports, connections, permissions, certificates, proxy/VPN and system settings.
   Results and open items in [SECURITY.md](SECURITY.md).
+
+### 16. The pointer, part 2 (lesson learned)
+- After disabling the pointer app, Netflix showed its screen but no button worked, and the highlight vanished
+  again after leaving it. The TV's code showed why: the firmware **forces mouse mode whenever Netflix opens**
+  (its phone app needs a pointer). Re-enabled `com.example.virtualkey`. Now Netflix has a pointer; on leaving,
+  press **blue** (keycode 483) if there is no highlight. Idea: let TV Bridge send 483 automatically when the
+  home screen comes back in mouse mode.

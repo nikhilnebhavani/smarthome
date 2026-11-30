@@ -70,7 +70,6 @@ Why Netflix is the phone version, and how to install/update apps: [APPS.md](APPS
 |---|---|---|
 | 20 bloat/telemetry packages disabled | `debloat_list.txt` | `debloat_undo.sh` |
 | Bluetooth stack disabled (`com.android.bluetooth`, no chip) | package | `debloat_undo.sh` |
-| Vendor mouse-mode pointer disabled (`com.example.virtualkey`) | package | `debloat_undo.sh` |
 | Zeasn launcher removed for user 0; our launcher is HOME | package + role | `debloat_undo.sh` |
 | Zeasn app store removed for user 0 | package | `debloat_undo.sh` |
 | Usage access for the launcher | `appops set com.smarthome.launcher GET_USAGE_STATS allow` | `appops … default` |
@@ -89,9 +88,13 @@ overwrite these changes (the firmware is not getting updates anyway).
   changes. That is why our apps are whitelisted. Normal apps (YouTube etc.) restart when opened, which is fine.
 - **The vendor re-enables things at boot** if they are only *disabled*. Zeasn's launcher and store had to be
   *removed for user 0* (`pm uninstall -k --user 0`) instead.
-- **Blue remote key = mouse mode.** The framework switches `sys.keymouse.state` to `mouse` and turns the arrow
-  keys into pointer moves. With the pointer app disabled this looks like "arrows do nothing and nothing is
-  highlighted". Fix: press **blue** again, or `adb shell setprop sys.keymouse.state key`, or restart the TV.
+- **Mouse mode (pointer).** The vendor pointer app `com.example.virtualkey` must stay **enabled**. The firmware
+  (`Task.resumeTopActivityInnerLocked`) automatically switches to mouse mode when a `com.netflix…` or Chrome app
+  opens, because Netflix's phone app can't be used with arrow keys. In mouse mode the arrows move a pointer and
+  OK clicks. Showing/hiding the on-screen keyboard also flips the mode. The **blue** key (keycode 483,
+  `KEYCODE_CTV_KEYMOUSE_SWITCH`) toggles it by hand. Leaving Netflix does **not** always switch back: if there's
+  no highlight on the home screen, press **blue** (or `adb shell input keyevent 483`).
+  Lesson learned: disabling the pointer app made Netflix unusable (mouse mode with no pointer).
 - **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
   *Free up RAM* in Quick settings or the phone remote.
 

@@ -26,7 +26,8 @@ Project: custom home screen, phone remote and boot sequence for a budget Audiooz
   `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.0 (11).
 - Open an app page in Aurora: `am start -a android.intent.action.VIEW -d "market://details?id=<pkg>" -p com.aurora.store`
   (the confirm dialog defaults to Cancel: send Right then OK).
-- Blue remote key toggles vendor mouse mode → `setprop sys.keymouse.state key` fixes "no highlight".
+- Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
+  Blue key / `input keyevent 483` toggles it; use that (not setprop) when the home screen shows no highlight.
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv_backup/`.
 

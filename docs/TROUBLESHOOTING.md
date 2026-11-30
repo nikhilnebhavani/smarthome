@@ -2,7 +2,8 @@
 
 | Problem | Cause | Fix |
 |---|---|---|
-| Arrow keys do nothing, nothing is highlighted, or a pointer appears | Blue key switched the TV to **mouse mode** (`sys.keymouse.state=mouse`) | Press **blue** again, or `adb shell setprop sys.keymouse.state key`, or restart the TV |
+| Pointer appears / no highlight after leaving Netflix | TV still in **mouse mode** (`sys.keymouse.state=mouse`); the firmware turns it on for Netflix | Press **blue** once (or `adb shell input keyevent 483`). Don't disable `com.example.virtualkey` |
+| Netflix shows its screen but no button works | Pointer app disabled, so mouse mode has no pointer | `adb shell pm enable com.example.virtualkey`; in Netflix move the pointer with the arrows, OK = click |
 | Home button opens the Zeasn launcher | Vendor re-enabled it | `adb shell pm uninstall -k --user 0 com.zeasn.launcher` and `adb shell cmd role add-role-holder --user 0 android.app.role.HOME com.smarthome.launcher` |
 | Phone remote: "Not delivered" / can't connect | TV Bridge stopped or accessibility service off | `adb shell settings put secure enabled_accessibility_services com.smarthome.tvbridge/com.smarthome.tvbridge.BridgeService`; check `whitelist_config.xml` still lists `com.smarthome.tvbridge` |
 | Phone remote typing doesn't reach the text box | No focused text field | Select the search box with the remote first, then type |
