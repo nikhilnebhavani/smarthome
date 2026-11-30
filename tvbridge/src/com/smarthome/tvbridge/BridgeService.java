@@ -283,9 +283,33 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
      * Puts text into the focused text box. Prefers setting the field directly (works for any
      * language); falls back to typing key presses for apps with custom keyboards (ASCII only).
      */
+    /** The focused editable field, searching the active window if Android's quick lookup misses it. */
+    private AccessibilityNodeInfo focusedEditable() {
+        AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (f != null && f.isEditable()) return f;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return null;
+        AccessibilityNodeInfo firstEditable = null;
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue = new java.util.ArrayDeque<>();
+        queue.add(root);
+        int visited = 0;
+        while (!queue.isEmpty() && visited++ < 600) {
+            AccessibilityNodeInfo n = queue.poll();
+            if (n.isEditable()) {
+                if (n.isFocused()) return n;
+                if (firstEditable == null && n.isVisibleToUser()) firstEditable = n;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) queue.add(c);
+            }
+        }
+        return firstEditable;
+    }
+
     private String typeText(String text, boolean enter) {
         String via = null;
-        AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        AccessibilityNodeInfo f = focusedEditable();
         if (f != null && f.isEditable()) {
             CharSequence cur = f.isShowingHintText() ? "" : f.getText();
             String next = (cur == null ? "" : cur.toString()) + text;
@@ -316,7 +340,7 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     }
 
     private boolean clearField() {
-        AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        AccessibilityNodeInfo f = focusedEditable();
         if (f != null && f.isEditable()) {
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "");
@@ -424,8 +448,14 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     private JSONObject status() throws Exception {
         ActivityManager.MemoryInfo mi = memInfo();
         return new JSONObject().put("ok", true)
-                .put("freeMb", mi.availMem >> 20).put("totalMb", mi.totalMem >> 20)
+                .put("freeMb", freeMb()).put("totalMb", mi.totalMem >> 20)
                 .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE);
+    }
+
+    /** Kernel MemAvailable; ActivityManager's availMem counts locked page cache as free. */
+    private long freeMb() {
+        long kb = MemInfo.availableKb();
+        return kb > 0 ? kb >> 10 : memInfo().availMem >> 20;
     }
 
     private ActivityManager.MemoryInfo memInfo() {
@@ -437,12 +467,12 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     /** Closes apps that are only cached in the background; Android never kills the visible app this way. */
     private JSONObject freeRam() throws Exception {
         ActivityManager am = getSystemService(ActivityManager.class);
-        long before = memInfo().availMem >> 20;
+        long before = freeMb();
         for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
             if (!ai.packageName.equals(getPackageName())) am.killBackgroundProcesses(ai.packageName);
         }
         SystemClock.sleep(1500);
-        long after = memInfo().availMem >> 20;
+        long after = freeMb();
         return new JSONObject().put("ok", true).put("freedMb", Math.max(0, after - before)).put("freeMb", after);
     }
 

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No accessibilityEventTypes: the service receives no UI events, so it costs no CPU
-     while idle. It only reads the focused text field when the phone sends text. -->
+<!-- Only window-change events (a few per screen change), so the service costs almost no CPU
+     while idle but Android still tracks the active window, which is needed to find the
+     focused text box when the phone sends text. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="true"
-    android:notificationTimeout="100"
+    android:notificationTimeout="300"
     android:description="@string/a11y_desc" />

@@ -578,10 +578,16 @@ public class MainActivity extends Activity {
         ActivityManager am = getSystemService(ActivityManager.class);
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         am.getMemoryInfo(mi);
-        ramText.setText("Free RAM " + (mi.availMem >> 20) + " / " + (mi.totalMem >> 20) + " MB");
+        ramText.setText("Free RAM " + availMb(am) + " / " + (mi.totalMem >> 20) + " MB");
     }
 
+    /**
+     * Free memory in MB from the kernel's MemAvailable (what Linux can actually hand out).
+     * ActivityManager's availMem counts locked page cache as free, so it over-reports.
+     */
     private static long availMb(ActivityManager am) {
+        long kb = MemInfo.availableKb();
+        if (kb > 0) return kb >> 10;
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         am.getMemoryInfo(mi);
         return mi.availMem >> 20;
