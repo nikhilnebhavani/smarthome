@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TV Bridge</string>
+    <string name="a11y_desc">Lets your phone control this TV over your home Wi-Fi: remote buttons, typing, apps and inputs. Works only on your local network and needs a PIN to pair.</string>
+</resources>
