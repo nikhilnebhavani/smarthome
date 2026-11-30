@@ -1,11 +1,15 @@
-"""Generates the "Nebhavani's TV" boot sequence: a rounded monoline "N" power-on logo and a
-boot animation where that same N shrinks, slides left and "ebhavani's TV" types in after it.
+"""Generates the "Nebhavani's TV" boot sequence.
+
+Power-on logo: the rounded monoline "N", centred.
+Boot animation (one continuous design, starts exactly where the logo leaves off):
+  1. the N as on the logo  ->  2. it dims and a white light traces along its stroke
+  3. the N glides and shrinks into place  ->  4. "ebhavani's TV" rises in, letter by letter
+  5. loop until Android is ready: a thin line underneath with a soft light sweeping across.
 
 Outputs (bootscreen/build/):
-  bootanimation.zip  Android boot animation (stored/uncompressed, as Android requires)
-  bootup.bmp         1280x720 24-bit power-on logo (the N alone, identical to animation frame 0)
-  bootup_preview.png PNG of the logo, for review
-  preview.gif        Preview of the animation, for review
+  bootanimation.zip   Android boot animation (stored/uncompressed)
+  bootup.bmp          1280x720 24-bit power-on logo (identical to animation frame 0)
+  bootup_preview.png  / wordmark_preview.png / preview.gif  for review
 
 Usage: .venv/bin/python bootscreen/make_bootscreen.py
 """
@@ -21,16 +25,17 @@ OUT = os.path.join(HERE, "build")
 FONT = "/System/Library/Fonts/SFNSRounded.ttf"
 WEIGHT = "Medium"
 
-REST = "ebhavani’s TV"   # typed after the N
+REST = "ebhavani’s TV"
 SCREEN = (1280, 720)
-CANVAS = (1280, 400)          # animation frame (Android centres it; smaller = lighter to decode)
-FPS = 24
+CANVAS = (1000, 260)          # small frame = less to decode per frame = smoother while Android boots
+FPS = 30
 SS = 3                        # supersampling for smooth edges
-WORD_WIDTH = 940              # target width of the full wordmark in pixels
-MONO_SCALE = 1.75             # power-on N is this much taller than the N inside the wordmark
+WORD_WIDTH = 900              # full wordmark width in pixels
+MONO_SCALE = 1.75             # the power-on N is this much taller than the N inside the wordmark
+DIM = 70                      # grey level of the N while the light traces it
 
 
-# ----------------------------------------------------------------------------- font metrics
+# ----------------------------------------------------------------------------- metrics
 
 def font(size):
     f = ImageFont.truetype(FONT, size)
@@ -44,190 +49,209 @@ def cap_height(f):
 
 
 def stem_width(f):
-    """Measures the vertical stroke of 'l' so the drawn N matches the font's line weight."""
     l, t, r, b = f.getbbox("l")
     im = Image.new("L", (r + 40, b + 40), 0)
     ImageDraw.Draw(im).text((20, 20), "l", font=f, fill=255)
     mid = 20 + (t + b) // 2
-    row = [im.getpixel((x, mid)) for x in range(im.width)]
-    return max(2, sum(1 for v in row if v > 127))
+    return max(2, sum(1 for x in range(im.width) if im.getpixel((x, mid)) > 127))
 
 
-# ----------------------------------------------------------------------------- the N
+# ----------------------------------------------------------------------------- the N path
 
-def n_mask(height, stroke):
-    """Rounded monoline N: left stem up, rounded top-left turn, diagonal down, rounded
-    bottom-right turn, right stem up. Round caps. Returns an 'L' mask (white = ink)."""
-    h = height * SS
-    sw = stroke * SS
-    width_ratio = 1.10                     # N box width / height (centre-line), like the reference
-    w = h * width_ratio
-    pad = sw
-    W, H = int(w + 2 * pad), int(h + 2 * pad)
-    img = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(img)
-
-    half = sw / 2
-    x0, x1 = pad + half, pad + w - half    # stroke centre-lines
-    y0, y1 = pad + half, pad + h - half
-    pts = [(x0, y1), (x0, y0), (x1, y1), (x1, y0)]   # bottom-left, top-left, bottom-right, top-right
-    r_top, r_bot = h * 0.17, h * 0.27               # small top-left corner, wider bottom-right U
+def n_path(h):
+    """Centre-line of the rounded N in a box of height h (N-local coordinates, y down).
+    Left stem up, small rounded top-left turn, diagonal down, wide rounded bottom-right U,
+    right stem up. Returns evenly spaced points and the box width."""
+    w = h * 1.10
+    A, B, C, D = (0, h), (0, 0), (w, h), (w, 0)
+    r_top, r_bot = h * 0.17, h * 0.27
 
     def lerp(a, b, t):
         return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
 
-    def seglen(a, b):
+    def dist(a, b):
         return math.hypot(b[0] - a[0], b[1] - a[1])
 
-    # Build a smooth centre-line: straight segments joined by quadratic curves at the 2 corners.
-    path = []
+    raw = []
+
     def line(a, b):
-        n = max(2, int(seglen(a, b) / 2))
-        path.extend(lerp(a, b, i / n) for i in range(n + 1))
-    def corner(p_in, c, p_out):
-        n = 60
-        for i in range(n + 1):
-            t = i / n
-            a = lerp(p_in, c, t)
-            b = lerp(c, p_out, t)
-            path.append(lerp(a, b, t))
+        n = max(2, int(dist(a, b)))
+        raw.extend(lerp(a, b, i / n) for i in range(n))
 
-    A, B, C, D = pts
-    b_in = lerp(B, A, r_top / seglen(A, B))
-    b_out = lerp(B, C, r_top / seglen(B, C))
-    c_in = lerp(C, B, r_bot / seglen(B, C))
-    c_out = lerp(C, D, r_bot / seglen(C, D))
-    line(A, b_in)
-    corner(b_in, B, b_out)
-    line(b_out, c_in)
-    corner(c_in, C, c_out)
-    line(c_out, D)
+    def corner(p, c, q):
+        for i in range(120):
+            t = i / 119
+            raw.append(lerp(lerp(p, c, t), lerp(c, q, t), t))
 
-    for (x, y) in path:                    # stamp round brush along the path
-        d.ellipse([x - half, y - half, x + half, y + half], fill=255)
-    return img.resize((max(1, W // SS), max(1, H // SS)), Image.LANCZOS), pad / SS
+    b_in, b_out = lerp(B, A, r_top / dist(A, B)), lerp(B, C, r_top / dist(B, C))
+    c_in, c_out = lerp(C, B, r_bot / dist(B, C)), lerp(C, D, r_bot / dist(C, D))
+    line(A, b_in); corner(b_in, B, b_out); line(b_out, c_in); corner(c_in, C, c_out); line(c_out, D)
+    raw.append(D)
+
+    # resample evenly by arc length so the trace moves at a constant speed
+    out, acc = [raw[0]], 0.0
+    step = max(0.5, h / 400)
+    for a, b in zip(raw, raw[1:]):
+        d = dist(a, b)
+        acc += d
+        while acc >= step and d > 0:
+            acc -= step
+            out.append(lerp(a, b, 1 - acc / d))
+    out.append(raw[-1])
+    return out, w
+
+
+def draw_n(img, cx, cy, h, stroke, level=255, trace=None):
+    """Draws the N centred at (cx, cy) on an 'L' image at SS scale.
+    trace = progress 0..1: dim N underneath, bright stroke up to the progress point."""
+    pts, w = n_path(h * SS)
+    ox, oy = cx * SS - w / 2, cy * SS - h * SS / 2
+    r = stroke * SS / 2
+    d = ImageDraw.Draw(img)
+
+    def stamp(points, v):
+        for (x, y) in points:
+            d.ellipse([ox + x - r, oy + y - r, ox + x + r, oy + y + r], fill=v)
+
+    if trace is None:
+        stamp(pts, level)
+        return
+    stamp(pts, DIM)
+    n = int(len(pts) * max(0.0, min(1.0, trace)))
+    stamp(pts[:n], 255)
 
 
 # ----------------------------------------------------------------------------- layout
 
 def layout():
-    """Finds the font size that makes the wordmark WORD_WIDTH wide, and all positions."""
     size = 100
     for _ in range(3):
         f = font(size)
         cap, _ = cap_height(f)
-        stroke = stem_width(f)
-        nm, npad = n_mask(cap, stroke)
-        n_w = nm.width - 2 * npad
-        gap = cap * 0.16
-        total = n_w + gap + f.getlength(REST)
+        _, nw = n_path(cap)
+        total = nw + stem_width(f) + cap * 0.16 + f.getlength(REST)
         size = int(size * WORD_WIDTH / total)
     f = font(size)
     cap, cap_top = cap_height(f)
     stroke = stem_width(f)
-    small, spad = n_mask(cap, stroke)
-    big, bpad = n_mask(cap * MONO_SCALE, stroke * MONO_SCALE)
-    n_w = small.width - 2 * spad
+    _, nw = n_path(cap)
+    n_w = nw + stroke
     gap = cap * 0.16
     total = n_w + gap + f.getlength(REST)
-    cx, cy = CANVAS[0] / 2, CANVAS[1] / 2
-    word_left = cx - total / 2
-    return dict(f=f, cap=cap, cap_top=cap_top, stroke=stroke, small=small, spad=spad, big=big, bpad=bpad,
-                n_w=n_w, gap=gap, total=total, cx=cx, cy=cy, word_left=word_left)
+    cx, cy = CANVAS[0] / 2, CANVAS[1] / 2 - 8
+    left = cx - total / 2
+    tx = left + n_w + gap
+    xs = [tx + f.getlength(REST[:i]) for i in range(len(REST))]   # keeps the font's kerning
+    return dict(f=f, cap=cap, cap_top=cap_top, stroke=stroke, n_w=n_w, total=total, cx=cx, cy=cy,
+                left=left, xs=xs, line_y=cy + cap / 2 + 26)
 
 
-def ease(t):
+def smooth(t):
     t = max(0.0, min(1.0, t))
-    return t * t * (3 - 2 * t)                 # smoothstep
+    return t * t * t * (t * (t * 6 - 15) + 10)       # smootherstep
 
 
-def frame(L, n_t, typed, cursor):
-    """n_t: 0 = big N centred (logo), 1 = small N at wordmark position."""
-    img = Image.new("L", CANVAS, 0)
-    # N: interpolate size and position
-    e = ease(n_t)
-    target_h = L["cap"] * (MONO_SCALE + (1 - MONO_SCALE) * e)
-    src = L["big"] if e < 0.5 else L["small"]
-    pad = L["bpad"] if e < 0.5 else L["spad"]
-    scale = target_h / (src.height - 2 * pad)
-    nm = src.resize((max(1, int(src.width * scale)), max(1, int(src.height * scale))), Image.LANCZOS)
-    p = pad * scale
-    big_center_x = L["cx"]
-    small_center_x = L["word_left"] + L["n_w"] / 2
-    ncx = big_center_x + (small_center_x - big_center_x) * e
-    img.paste(255, (int(round(ncx - nm.width / 2)), int(round(L["cy"] - nm.height / 2))), nm)
+def ramp(f, a, b):
+    return smooth((f - a) / float(b - a))
 
-    # Typed text, baseline aligned so caps sit exactly beside the N
-    text_x = L["word_left"] + L["n_w"] + L["gap"]
-    text_top = L["cy"] - L["cap"] / 2 - L["cap_top"]
+
+# ----------------------------------------------------------------------------- frames
+
+def compose(L, n_t=0.0, trace=None, level=255, letters=0.0, line=0.0, sweep=None):
+    """n_t: 0 = big centred N, 1 = small N in the wordmark. letters: reveal progress in
+    characters (fractional). line: underline opacity. sweep: underline light position 0..1."""
+    W, H = CANVAS
+    img = Image.new("L", (W * SS, H * SS), 0)
+    e = smooth(n_t)
+    big_h, small_h = L["cap"] * MONO_SCALE, L["cap"]
+    h = big_h + (small_h - big_h) * e
+    stroke = L["stroke"] * (MONO_SCALE + (1 - MONO_SCALE) * e)
+    ncx = L["cx"] + (L["left"] + L["n_w"] / 2 - L["cx"]) * e
+    draw_n(img, ncx, L["cy"], h, stroke, level=level, trace=trace)
+
     d = ImageDraw.Draw(img)
-    s = REST[:typed]
-    if s:
-        d.text((text_x, text_top), s, font=L["f"], fill=255)
-    if cursor:
-        cx = text_x + L["f"].getlength(s) + (L["gap"] * 0.5 if s else 0)
-        cw = max(2, int(L["stroke"] * 0.55))
-        top = L["cy"] - L["cap"] * 0.62
-        bot = L["cy"] + L["cap"] * 0.62
-        d.rounded_rectangle([cx, top, cx + cw, bot], radius=cw / 2, fill=255)
-    return img.convert("RGB")
+    big_font = ImageFont.truetype(FONT, L["f"].size * SS)
+    big_font.set_variation_by_name(WEIGHT)
+    top = (L["cy"] - L["cap"] / 2 - L["cap_top"]) * SS
+    for i, ch in enumerate(REST):
+        t = smooth(letters - i)                       # each letter takes 1 "character" of progress
+        if t <= 0:
+            continue
+        dy = (1 - t) * 14 * SS
+        d.text((L["xs"][i] * SS, top + dy), ch, font=big_font, fill=int(255 * t))
+
+    if line > 0:
+        y = L["line_y"] * SS
+        x0, x1 = (L["cx"] - L["total"] * 0.22) * SS, (L["cx"] + L["total"] * 0.22) * SS
+        base = int(48 * line)
+        d.rounded_rectangle([x0, y, x1, y + 2 * SS], radius=SS, fill=base)
+        if sweep is not None:
+            span = x1 - x0
+            head = x0 - span * 0.35 + (span * 1.7) * sweep   # enters and leaves off the line: seamless loop
+            glow = span * 0.30
+            for xi in range(int(x0), int(x1)):
+                k = 1 - abs(xi - head) / glow
+                if k > 0:
+                    d.line([(xi, y), (xi, y + 2 * SS)], fill=int(base + (255 - base) * k * k))
+    return img.resize(CANVAS, Image.LANCZOS)
 
 
-def sequences(L):
+def build_frames(L):
     intro = []
-    for _ in range(10):                                   # 0.4 s: N alone (same as power-on logo)
-        intro.append(frame(L, 0, 0, False))
-    for i in range(18):                                   # 0.75 s: N shrinks and slides left
-        intro.append(frame(L, (i + 1) / 18, 0, i > 12))
-    for k in range(1, len(REST) + 1):                     # ~1.1 s: type, 2 frames per character
-        for _ in range(2):
-            intro.append(frame(L, 1, k, True))
-    for i in range(24):                                   # 1 s: cursor blinks twice, then rests
-        intro.append(frame(L, 1, len(REST), (i // 6) % 2 == 0 and i < 18))
-    final = [frame(L, 1, len(REST), False)]
-    return intro, final
+    for f in range(96):                                 # 3.2 s at 30 fps
+        if f < 6:                                       # hold: identical to the power-on logo
+            im = compose(L)
+        elif f < 14:                                    # dim down
+            im = compose(L, level=int(255 - (255 - DIM) * ramp(f, 6, 14)))
+        elif f < 40:                                    # light traces along the N
+            im = compose(L, trace=ramp(f, 14, 40))
+        else:
+            im = compose(L, n_t=ramp(f, 42, 64),        # glide + shrink into the wordmark
+                         letters=max(0.0, (f - 56) / 2.2),  # letters rise in, staggered
+                         line=ramp(f, 82, 94))
+        intro.append(im)
+    loop = [compose(L, n_t=1, letters=99, line=1, sweep=i / 48) for i in range(48)]   # 1.6 s loop
+    return intro, loop
 
 
 def png(img):
     b = io.BytesIO()
-    img.save(b, "PNG", optimize=True)
+    img.convert("L").save(b, "PNG", optimize=True)   # greyscale: 1/3 the size, decodes faster
     return b.getvalue()
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     L = layout()
-    intro, final = sequences(L)
+    intro, loop = build_frames(L)
 
-    desc = "%d %d %d\nc 1 0 part0\nf 0 0 part1 8\n" % (CANVAS[0], CANVAS[1], FPS)
+    desc = "%d %d %d\nc 1 0 part0\nf 0 0 part1 10\n" % (CANVAS[0], CANVAS[1], FPS)
     zpath = os.path.join(OUT, "bootanimation.zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         z.writestr("desc.txt", desc)
         for i, im in enumerate(intro):
             z.writestr("part0/%03d.png" % i, png(im))
-        for i, im in enumerate(final):
+        for i, im in enumerate(loop):
             z.writestr("part1/%03d.png" % i, png(im))
 
-    # Power-on logo = frame 0 placed on the full screen, so the hand-off is seamless.
     logo = Image.new("RGB", SCREEN, (0, 0, 0))
-    logo.paste(intro[0], (0, (SCREEN[1] - CANVAS[1]) // 2))
+    logo.paste(intro[0].convert("RGB"), ((SCREEN[0] - CANVAS[0]) // 2, (SCREEN[1] - CANVAS[1]) // 2))
     logo.save(os.path.join(OUT, "bootup.bmp"), "BMP")
     logo.save(os.path.join(OUT, "bootup_preview.png"))
+    loop[20].convert("RGB").save(os.path.join(OUT, "wordmark_preview.png"))
 
     gif = []
-    for im in intro + final * 24:
-        f = Image.new("RGB", (960, 540), (0, 0, 0))
-        small = im.resize((960, 300), Image.LANCZOS)
-        f.paste(small, (0, 120))
-        gif.append(f.convert("P", palette=Image.ADAPTIVE, colors=32))
+    for im in intro + loop * 3:
+        fr = Image.new("L", (800, 450), 0)
+        fr.paste(im.resize((800, 208), Image.LANCZOS), (0, 121))
+        gif.append(fr.convert("P"))
     gif[0].save(os.path.join(OUT, "preview.gif"), save_all=True, append_images=gif[1:],
                 duration=int(1000 / FPS), loop=0, optimize=True)
-    final[0].save(os.path.join(OUT, "wordmark_preview.png"))
 
-    print("font size %d, cap %d px, stroke %d px, wordmark %d px wide"
+    print("font size %d, cap %d px, stroke %d px, wordmark %d px"
           % (L["f"].size, L["cap"], L["stroke"], L["total"]))
-    print("bootanimation.zip %d bytes, %d + %d frames (%.1f s intro)"
-          % (os.path.getsize(zpath), len(intro), len(final), len(intro) / FPS))
+    print("bootanimation.zip %d bytes: %d intro + %d loop frames, %dx%d @ %d fps"
+          % (os.path.getsize(zpath), len(intro), len(loop), CANVAS[0], CANVAS[1], FPS))
 
 
 if __name__ == "__main__":

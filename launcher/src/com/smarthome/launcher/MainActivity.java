@@ -90,6 +90,13 @@ public class MainActivity extends Activity {
             "de.szalkowski", "com.android.tv.settings", "com.android.settings", "com.stellamore", "zeasn",
             "com.android.documentsui", "com.android.quicksearchbox", "com.aurora.store"};
 
+    /** Parts of the TV system that are reached elsewhere (Quick settings, Inputs) or not meant to be
+     *  opened. Hidden from Most used and All apps; All apps has a "System apps" toggle to show them. */
+    private static final String[] SYSTEM_APPS = {"com.android.inputmethod", "com.droidlogic", "com.example.",
+            "com.android.tv.settings", "com.android.settings", "com.stellamore", "de.szalkowski", "zeasn",
+            "com.android.documentsui", "com.android.quicksearchbox"};
+
+    private boolean showSystem = false;
     private SharedPreferences prefs;
     private PackageManager pm;
     private FrameLayout root;
@@ -207,7 +214,7 @@ public class MainActivity extends Activity {
 
     private View buildUi() {
         root = new FrameLayout(this);
-        root.setBackgroundResource(R.drawable.bg);
+        root.setBackgroundColor(Color.BLACK);
 
         home = new LinearLayout(this);
         home.setOrientation(LinearLayout.VERTICAL);
@@ -498,10 +505,9 @@ public class MainActivity extends Activity {
         if (mostRow == null) return;
         Set<String> hidden = prefs.getStringSet("hidden", Collections.emptySet());
         Map<String, Long> usage = usageTimes();
-        List<App> pick = new ArrayList<>(), helpers = new ArrayList<>();
+        List<App> pick = new ArrayList<>();
         for (App a : allApps) {
-            if (hidden.contains(a.pkg)) continue;
-            (isHelper(a.pkg) ? helpers : pick).add(a);
+            if (!hidden.contains(a.pkg) && !isSystem(a.pkg) && !isHelper(a.pkg)) pick.add(a);
         }
         java.util.Comparator<App> byUse = (a, b) -> {
             long sa = score(a.pkg, usage), sb = score(b.pkg, usage);
@@ -511,8 +517,6 @@ public class MainActivity extends Activity {
             return a.label.compareToIgnoreCase(b.label);
         };
         Collections.sort(pick, byUse);
-        Collections.sort(helpers, byUse);
-        pick.addAll(helpers);           // fill free slots so the row is never empty
         View focused = getCurrentFocus();
         String focusedPkg = focused != null && mostRow.indexOfChild((View) focused.getParent()) >= 0
                 ? (String) ((View) focused.getParent()).getContentDescription() : null;
@@ -525,6 +529,11 @@ public class MainActivity extends Activity {
             mostRow.addView(h);
             if (a.pkg.equals(focusedPkg)) refocus = (View) h.getTag();
         }
+        if (pick.isEmpty()) {
+            TextView hint = text("Apps you use most will appear here. Open All apps to start.", 17, MUTED, "sans-serif");
+            hint.setPadding(dp(GLOW), dp(30), 0, dp(30));
+            mostRow.addView(hint);
+        }
         if (refocus != null) { final View f = refocus; f.post(f::requestFocus); }
     }
 
@@ -536,6 +545,11 @@ public class MainActivity extends Activity {
     private static int favouriteRank(String pkg) {
         for (int i = 0; i < FAVOURITES.length; i++) if (pkg.toLowerCase().contains(FAVOURITES[i])) return i;
         return FAVOURITES.length;
+    }
+
+    private static boolean isSystem(String pkg) {
+        for (String p : SYSTEM_APPS) if (pkg.startsWith(p) || pkg.contains(p)) return true;
+        return false;
     }
 
     private static boolean isHelper(String pkg) {
@@ -566,7 +580,7 @@ public class MainActivity extends Activity {
 
     private View buildAllAppsPage() {
         allAppsPage = new FrameLayout(this);
-        allAppsPage.setBackgroundColor(0xF2000000);
+        allAppsPage.setBackgroundColor(Color.BLACK);
         allAppsPage.setVisibility(View.GONE);
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
@@ -633,6 +647,7 @@ public class MainActivity extends Activity {
         for (App a : allApps) {
             boolean isHidden = hidden.contains(a.pkg);
             if (isHidden && !showHidden) continue;
+            if (isSystem(a.pkg) && !showSystem) continue;
             FrameLayout h = card(CARD_W, APP_H, appContent(a), a.accent, v -> launch(a), v -> { appMenu(a, true); return true; });
             if (isHidden) h.setAlpha(0.45f);
             allGrid.addView(h);
@@ -648,6 +663,13 @@ public class MainActivity extends Activity {
                 c.post(c::requestFocus);
             }, null));
         }
+        allGrid.addView(card(CARD_W, APP_H, iconContent(R.drawable.ic_settings,
+                showSystem ? "Hide system apps" : "System apps"), 0, v -> {
+            showSystem = !showSystem;
+            renderAllApps(null);
+            View c = (View) allGrid.getChildAt(Math.max(0, allGrid.getChildCount() - 1)).getTag();
+            c.post(c::requestFocus);
+        }, null));
         if (toFocus != null) { final View f = toFocus; f.post(f::requestFocus); }
     }
 
