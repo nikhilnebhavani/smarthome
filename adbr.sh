@@ -1,6 +1,6 @@
 #!/bin/bash
 # adbr.sh "<shell command>" — run an ADB shell command on the TV, retrying through Wi-Fi drops.
-S=${TV:-192.168.1.187:5555}
+S=${TV:-192.168.1.130:5555}
 for t in $(seq 1 15); do
   o=$(adb -s $S shell "$1" 2>&1 </dev/null); rc=$?
   if [ $rc -eq 0 ] && ! echo "$o" | grep -qE "^(error: (closed|device offline)|adb: device offline)"; then printf '%s\n' "$o"; exit 0; fi
