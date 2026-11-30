@@ -30,3 +30,6 @@ cd "$(dirname "$0")"
 
 # Turn the Bluetooth software back on (the TV has no Bluetooth chip, so this only matters for a USB dongle)
 ./adbr.sh 'pm enable com.android.bluetooth; settings put global bluetooth_on 1'
+
+# Bring back the vendor mouse-mode pointer (blue key toggles it)
+./adbr.sh 'pm enable com.example.virtualkey'
