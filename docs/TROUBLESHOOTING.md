@@ -2,7 +2,7 @@
 
 | Problem | Cause | Fix |
 |---|---|---|
-| Pointer appears / no highlight after leaving Netflix | TV still in **mouse mode** (`sys.keymouse.state=mouse`); the firmware turns it on for Netflix | Press **blue** once (or `adb shell input keyevent 483`). Don't disable `com.example.virtualkey` |
+| Pointer appears / no highlight after leaving Netflix | TV still in **mouse mode** (`sys.keymouse.state=mouse`); the firmware turns it on for Netflix. TV Bridge 3.1 normally switches it off automatically | Check TV Bridge is running; press **blue** once (or `adb shell input keyevent 483`). Don't disable `com.example.virtualkey` |
 | Netflix shows its screen but no button works | Pointer app disabled, so mouse mode has no pointer | `adb shell pm enable com.example.virtualkey`; in Netflix move the pointer with the arrows, OK = click |
 | Home button opens the Zeasn launcher | Vendor re-enabled it | `adb shell pm uninstall -k --user 0 com.zeasn.launcher` and `adb shell cmd role add-role-holder --user 0 android.app.role.HOME com.smarthome.launcher` |
 | Phone remote: "Not delivered" / can't connect | TV Bridge stopped or accessibility service off | `adb shell settings put secure enabled_accessibility_services com.smarthome.tvbridge/com.smarthome.tvbridge.BridgeService`; check `whitelist_config.xml` still lists `com.smarthome.tvbridge` |

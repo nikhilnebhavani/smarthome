@@ -57,8 +57,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * TV Bridge. Android keeps enabled accessibility services running, so this is a cheap way
- * to have an always-available remote server. It receives no accessibility events
- * (see res/xml/accessibility.xml), so it is idle until the phone sends a request.
+ * to have an always-available remote server. It only receives window-change events
+ * (see res/xml/accessibility.xml): used to find text boxes and to switch the firmware's
+ * mouse mode off when a remote-friendly app comes to the front.
  */
 public class BridgeService extends AccessibilityService implements WebServer.Handler {
 
@@ -91,8 +92,51 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         server.start();
     }
 
+    // ------------------------------------------------------------ mouse mode auto-off
+
+    /**
+     * The firmware turns on its "mouse mode" (sys.keymouse.state=mouse) when Netflix's phone app
+     * opens, but often leaves it on afterwards: the arrows then move a pointer and nothing is
+     * highlighted. When one of these remote-friendly apps comes to the front in mouse mode,
+     * we press the firmware's own toggle key (what the blue button sends) to go back to keys.
+     */
+    private static final int KEYCODE_KEYMOUSE_SWITCH = 483;
+    private static final Set<String> KEY_MODE_APPS = new HashSet<>(java.util.Arrays.asList(
+            "com.smarthome.launcher", "com.google.android.youtube.tv",
+            "com.amazon.amazonvideo.livingroom", "in.startv.hotstar", "tv.airtel.xstream.tvapp",
+            "com.droidlogic.android.tv", "com.android.tv.settings"));
+    private long lastMouseFix;
+
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) { }
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkg = event.getPackageName();
+        if (pkg == null || !KEY_MODE_APPS.contains(pkg.toString())) return;
+        input.submit(() -> {
+            SystemClock.sleep(400);   // let the firmware finish its own switching first
+            if (!"mouse".equals(getProp("sys.keymouse.state"))) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - lastMouseFix < 3000) return;   // never toggle back and forth
+            lastMouseFix = now;
+            injectKey(KEYCODE_KEYMOUSE_SWITCH, false);
+        });
+    }
+
+    private static String getProp(String name) {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/getprop", name});
+            try (InputStream in = p.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[64];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                return out.toString("UTF-8").trim();
+            } finally {
+                p.destroy();
+            }
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     @Override
     public void onInterrupt() { }

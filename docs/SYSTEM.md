@@ -44,7 +44,7 @@ partition backup on the external hard disk (`TV_BACKUP`).
 | App | Package | Version | What it does |
 |---|---|---|---|
 | Launcher | `com.smarthome.launcher` | 4.0 (code 16) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. |
-| TV Bridge | `com.smarthome.tvbridge` | 3.0 (code 11) | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. |
+| TV Bridge | `com.smarthome.tvbridge` | 3.1 (code 12) | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Also switches the firmware mouse mode off when the home screen or a TV app comes to the front. |
 
 Phone remote: on a phone on the home network open `http://192.168.1.130:8080`, enter the PIN shown on the TV,
 then *Add to Home Screen*.
@@ -92,8 +92,9 @@ overwrite these changes (the firmware is not getting updates anyway).
   (`Task.resumeTopActivityInnerLocked`) automatically switches to mouse mode when a `com.netflix…` or Chrome app
   opens, because Netflix's phone app can't be used with arrow keys. In mouse mode the arrows move a pointer and
   OK clicks. Showing/hiding the on-screen keyboard also flips the mode. The **blue** key (keycode 483,
-  `KEYCODE_CTV_KEYMOUSE_SWITCH`) toggles it by hand. Leaving Netflix does **not** always switch back: if there's
-  no highlight on the home screen, press **blue** (or `adb shell input keyevent 483`).
+  `KEYCODE_CTV_KEYMOUSE_SWITCH`) toggles it by hand. The firmware doesn't always switch back after Netflix, so **TV Bridge 3.1 does it**:
+  when the home screen or a TV app (YouTube, Prime, JioHotstar, Xstream, Live TV, Settings) comes to the front
+  in mouse mode, it sends key 483 once. If ever stuck anyway, press **blue** (or `adb shell input keyevent 483`).
   Lesson learned: disabling the pointer app made Netflix unusable (mouse mode with no pointer).
 - **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
   *Free up RAM* in Quick settings or the phone remote.

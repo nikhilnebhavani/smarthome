@@ -43,7 +43,7 @@ Updates: open Aurora → *Updates* tab, or use the same link for each app.
 - The **phone** app works. Limits: about 480p–720p, phone-style screens. Netflix's "new version found" prompt
   needs the Play Store — press **Cancel**.
 - The firmware turns on **mouse mode** inside Netflix: move the pointer with the arrow keys, OK clicks. After
-  leaving Netflix, press **blue** if the home screen shows no highlight.
+  leaving Netflix, TV Bridge switches back to arrow keys automatically (press **blue** if ever stuck).
 - To reinstall Netflix: temporarily restore the Zeasn store, open Netflix's page in it, press Get, then remove
   the store again:
 

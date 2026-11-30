@@ -23,11 +23,12 @@ Project: custom home screen, phone remote and boot sequence for a budget Audiooz
 - TV: `192.168.1.130:5555` (Ethernet), ADB without approval; `adb root` available (left non-root).
 - `./adbr.sh '<cmd>'` = ADB shell with retries. Screenshot: `adb exec-out screencap -p > x.png`.
 - Builds: `launcher/build.sh`, `tvbridge/build.sh` (JDK 11, no Gradle). Versions are set by env
-  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.0 (11).
+  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.1 (12).
 - Open an app page in Aurora: `am start -a android.intent.action.VIEW -d "market://details?id=<pkg>" -p com.aurora.store`
   (the confirm dialog defaults to Cancel: send Right then OK).
 - Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
   Blue key / `input keyevent 483` toggles it; use that (not setprop) when the home screen shows no highlight.
+  TV Bridge 3.1 sends 483 automatically when the launcher/a TV app opens in mouse mode.
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv_backup/`.
 
