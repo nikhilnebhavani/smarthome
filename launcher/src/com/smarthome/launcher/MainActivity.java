@@ -15,6 +15,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -75,14 +77,6 @@ public class MainActivity extends Activity {
     private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF8C8C8C, ACCENT = 0xFFFFFFFF, GOOD = 0xFFFFFFFF,
             CARD = 0xFF151515, CARD_RAISED = 0xFF1E1E1E, PILL = 0x1AFFFFFF;
 
-    /** Removes colour from app logos and banners so the whole screen stays black & white. */
-    private static final android.graphics.ColorMatrixColorFilter GREYSCALE;
-    static {
-        android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
-        m.setSaturation(0f);
-        GREYSCALE = new android.graphics.ColorMatrixColorFilter(m);
-    }
-
     private static final String LIVE_TV_PKG = "com.droidlogic.android.tv";
     private static final String TV_SETTINGS = "com.android.tv.settings";
 
@@ -126,7 +120,7 @@ public class MainActivity extends Activity {
         String pkg, label;
         ComponentName comp;
         Drawable banner, icon;
-        int tint;
+        int tint, accent;
         boolean leanback;
     }
 
@@ -329,9 +323,10 @@ public class MainActivity extends Activity {
 
     /**
      * A focusable card with its label underneath. Banner apps fill the card with their banner;
-     * others show their icon centred. App artwork is shown in greyscale to match the theme.
+     * others show their icon centred. App artwork keeps its own colours; when focused, the card
+     * glows in the app's accent colour (pass accent 0 for plain white focus).
      */
-    private View tile(int wDp, int hDp, Drawable banner, Drawable icon, boolean tintIcon, int bg,
+    private View tile(int wDp, int hDp, Drawable banner, Drawable icon, boolean tintIcon, int bg, int accent,
                       String title, String sub, View.OnClickListener click, View.OnLongClickListener longClick) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -353,7 +348,6 @@ public class MainActivity extends Activity {
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(banner);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setColorFilter(GREYSCALE);
             card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         } else {
             LinearLayout inner = new LinearLayout(this);
@@ -363,7 +357,6 @@ public class MainActivity extends Activity {
                 ImageView iv = new ImageView(this);
                 iv.setImageDrawable(icon);
                 if (tintIcon) iv.setImageTintList(ColorStateList.valueOf(TEXT));
-                else iv.setColorFilter(GREYSCALE);
                 int s = hDp >= APP_H ? 52 : 30;
                 inner.addView(iv, new LinearLayout.LayoutParams(dp(s), dp(s)));
             }
@@ -387,11 +380,30 @@ public class MainActivity extends Activity {
         if (longClick != null) card.setOnLongClickListener(longClick);
         final DecelerateInterpolator out = new DecelerateInterpolator();
         final OvershootInterpolator in = new OvershootInterpolator(1.4f);
+        // Accent glow: the card's shadow takes the app's colour and its background warms towards it.
+        final int[] rest = {lighten(bg, 0.10f), bg};
+        final int[] lit = accent != 0 ? new int[]{mix(accent, Color.BLACK, 0.35f), mix(accent, Color.BLACK, 0.68f)} : rest;
+        if (accent != 0 && Build.VERSION.SDK_INT >= 28) {
+            card.setOutlineSpotShadowColor(accent);
+            card.setOutlineAmbientShadowColor(accent);
+        }
+        final ValueAnimator[] running = new ValueAnimator[1];
         card.setOnFocusChangeListener((v, focused) -> {
             float s = focused ? 1.09f : 1f;
-            v.animate().scaleX(s).scaleY(s).translationZ(focused ? dp(14) : 0)
+            v.animate().scaleX(s).scaleY(s).translationZ(focused ? dp(18) : 0)
                     .setInterpolator(focused ? in : out).setDuration(focused ? 240 : 160).start();
             label.animate().alpha(focused ? 1f : 0.62f).setDuration(160).start();
+            if (accent != 0) {
+                if (running[0] != null) running[0].cancel();
+                ValueAnimator va = ValueAnimator.ofFloat(focused ? 0f : 1f, focused ? 1f : 0f);
+                va.setDuration(focused ? 220 : 160);
+                va.addUpdateListener(an -> {
+                    float t = (float) an.getAnimatedValue();
+                    cardBg.setColors(new int[]{mix(rest[0], lit[0], t), mix(rest[1], lit[1], t)});
+                });
+                va.start();
+                running[0] = va;
+            }
         });
 
         wrap.addView(card, new LinearLayout.LayoutParams(dp(wDp), dp(hDp)));
@@ -446,11 +458,75 @@ public class MainActivity extends Activity {
             a.leanback = leanback;
             Drawable banner = ai.loadBanner(pm);
             if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
+            if (!hasContent(banner)) banner = null;   // some apps declare an empty/transparent banner
             a.banner = banner;
             if (banner == null) a.icon = ri.loadIcon(pm);
             a.tint = CARD;
+            a.accent = accentFor(banner != null ? banner : a.icon);
             map.put(a.pkg, a);
         }
+    }
+
+    /** Draws a drawable small and samples it, returning the pixels (or null if it can't be drawn). */
+    private static int[] sample(Drawable d, int w, int h) {
+        if (d == null || d.getIntrinsicWidth() == 0 || d.getIntrinsicHeight() == 0) return null;
+        try {
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            android.graphics.Rect old = d.copyBounds();
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            d.setBounds(old);
+            int[] px = new int[w * h];
+            b.getPixels(px, 0, w, 0, 0, w, h);
+            b.recycle();
+            return px;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** False for banners that are missing, fully transparent or one flat colour (shows as a blank tile). */
+    private static boolean hasContent(Drawable d) {
+        // A banner that is only a colour/gradient shape has no logo (e.g. Activity Launcher's).
+        if (d instanceof GradientDrawable || d instanceof android.graphics.drawable.ColorDrawable
+                || d instanceof android.graphics.drawable.ShapeDrawable) return false;
+        int[] px = sample(d, 32, 18);
+        if (px == null) return false;
+        int opaque = 0, min = 255 * 3, max = 0;
+        for (int p : px) {
+            if (Color.alpha(p) < 40) continue;
+            opaque++;
+            int sum = Color.red(p) + Color.green(p) + Color.blue(p);
+            min = Math.min(min, sum);
+            max = Math.max(max, sum);
+        }
+        return opaque > px.length / 4 && max - min > 30;
+    }
+
+    /** The app's most saturated colour, brightened, for its focus glow; 0 if the art is grey. */
+    private static int accentFor(Drawable d) {
+        int[] px = sample(d, 24, 24);
+        if (px == null) return 0;
+        float[] hsv = new float[3];
+        float bestScore = 0;
+        long r = 0, g = 0, bl = 0, n = 0;
+        for (int p : px) {
+            if (Color.alpha(p) < 160) continue;
+            Color.colorToHSV(p, hsv);
+            if (hsv[1] < 0.35f || hsv[2] < 0.25f) continue;      // skip greys, whites, near-blacks
+            float score = hsv[1] * hsv[2];
+            if (score > bestScore * 0.8f) {
+                r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
+                bestScore = Math.max(bestScore, score);
+            }
+        }
+        if (n == 0) return 0;
+        int avg = Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
+        Color.colorToHSV(avg, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 1.1f);
+        hsv[2] = Math.max(0.75f, hsv[2]);
+        return Color.HSVToColor(hsv);
     }
 
     private void renderApps(String focusPkg) {
@@ -460,7 +536,7 @@ public class MainActivity extends Activity {
         for (App a : allApps) {
             boolean isHidden = hidden.contains(a.pkg);
             if (isHidden && !showHidden) continue;
-            View t = tile(APP_W, APP_H, a.banner, a.icon, false, a.tint, a.label, isHidden ? "hidden" : null,
+            View t = tile(APP_W, APP_H, a.banner, a.icon, false, a.tint, a.accent, a.label, isHidden ? "hidden" : null,
                     v -> launch(a), v -> { appMenu(a); return true; });
             if (isHidden) t.setAlpha(0.5f);
             appsGrid.addView(t);
@@ -571,7 +647,7 @@ public class MainActivity extends Activity {
                                 && tim.getInputState(info.getId()) == TvInputManager.INPUT_STATE_CONNECTED) sub = "● connected";
                     } catch (Exception ignored) { }
                     final Intent target = intent;
-                    inputsRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(icon), true, CARD, label, sub, v -> start(target), null));
+                    inputsRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(icon), true, CARD, 0, label, sub, v -> start(target), null));
                     count++;
                 }
             }
@@ -596,7 +672,7 @@ public class MainActivity extends Activity {
 
     private void buildQuickRow() {
         quickRow.removeAllViews();
-        View ram = tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_memory), true, CARD_RAISED,
+        View ram = tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_memory), true, CARD_RAISED, 0,
                 "Free up RAM", ramSubText(), v -> freeRam(), null);
         freeRamSub = (TextView) ((View) ram.getTag()).getTag();
         quickRow.addView(ram);
@@ -610,7 +686,7 @@ public class MainActivity extends Activity {
         int hiddenCount = prefs.getStringSet("hidden", Collections.emptySet()).size();
         if (hiddenCount > 0 || showHidden) {
             String t = showHidden ? "Hide hidden apps" : "Hidden apps (" + hiddenCount + ")";
-            quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_visibility), true, CARD, t, null, v -> {
+            quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_visibility), true, CARD, 0, t, null, v -> {
                 showHidden = !showHidden;
                 renderApps(null);
                 buildQuickRow();
@@ -620,7 +696,7 @@ public class MainActivity extends Activity {
     }
 
     private void quick(String title, int iconRes, Intent primary, Intent fallback) {
-        quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(iconRes), true, CARD, title, null, v -> {
+        quickRow.addView(tile(SMALL_W, SMALL_H, null, getDrawable(iconRes), true, CARD, 0, title, null, v -> {
             if (!tryStart(primary)) start(fallback);
         }, null));
     }
