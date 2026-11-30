@@ -15,8 +15,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -73,9 +71,9 @@ public class MainActivity extends Activity {
 
     // Sizes in dp
     private static final int APP_W = 216, APP_H = 122, SMALL_W = 176, SMALL_H = 100, GAP = 9;
-    // Palette
-    private static final int TEXT = 0xFFF2F4FA, MUTED = 0xFF98A2BD, ACCENT = 0xFF8EA6FF, GOOD = 0xFF6FDC8C,
-            CARD = 0xFF182037, PILL = 0x1FFFFFFF;
+    // Palette: black & white only (app logos keep their own colours)
+    private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF8C8C8C, ACCENT = 0xFFFFFFFF, GOOD = 0xFFFFFFFF,
+            CARD = 0xFF151515, CARD_RAISED = 0xFF1E1E1E, PILL = 0x1AFFFFFF;
 
     private static final String LIVE_TV_PKG = "com.droidlogic.android.tv";
     private static final String TV_SETTINGS = "com.android.tv.settings";
@@ -439,39 +437,9 @@ public class MainActivity extends Activity {
             Drawable banner = ai.loadBanner(pm);
             if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
             a.banner = banner;
-            if (banner == null) {
-                a.icon = ri.loadIcon(pm);
-                a.tint = tintFor(a.icon);
-            } else {
-                a.tint = CARD;
-            }
+            if (banner == null) a.icon = ri.loadIcon(pm);
+            a.tint = CARD;
             map.put(a.pkg, a);
-        }
-    }
-
-    /** Average colour of the icon, darkened, so each app's card matches its icon. */
-    private static int tintFor(Drawable d) {
-        try {
-            Bitmap b = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(b);
-            d.setBounds(0, 0, 12, 12);
-            d.draw(c);
-            long r = 0, g = 0, bl = 0, n = 0;
-            for (int y = 0; y < 12; y++) {
-                for (int x = 0; x < 12; x++) {
-                    int p = b.getPixel(x, y);
-                    if (Color.alpha(p) < 160) continue;
-                    int max = Math.max(Color.red(p), Math.max(Color.green(p), Color.blue(p)));
-                    int min = Math.min(Color.red(p), Math.min(Color.green(p), Color.blue(p)));
-                    if (max - min < 24 && max > 220) continue; // skip white backgrounds
-                    r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
-                }
-            }
-            b.recycle();
-            if (n == 0) return CARD;
-            return mix(Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n)), 0xFF0E1326, 0.62f);
-        } catch (Exception e) {
-            return CARD;
         }
     }
 
@@ -618,7 +586,7 @@ public class MainActivity extends Activity {
 
     private void buildQuickRow() {
         quickRow.removeAllViews();
-        View ram = tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_memory), true, 0xFF22305A,
+        View ram = tile(SMALL_W, SMALL_H, null, getDrawable(R.drawable.ic_memory), true, CARD_RAISED,
                 "Free up RAM", ramSubText(), v -> freeRam(), null);
         freeRamSub = (TextView) ((View) ram.getTag()).getTag();
         quickRow.addView(ram);

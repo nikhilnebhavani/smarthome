@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Static background: deep navy gradient with two soft colour glows. Drawn once, no animation. -->
+<!-- Static monochrome background: near-black with two very soft white glows. Drawn once, no animation. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <gradient android:angle="300" android:startColor="#070B18" android:centerColor="#0C1226" android:endColor="#151036" />
+            <gradient android:angle="300" android:startColor="#000000" android:centerColor="#050505" android:endColor="#0D0D0D" />
         </shape>
     </item>
     <item android:left="-200dp" android:top="-260dp" android:width="760dp" android:height="620dp" android:gravity="top|start">
         <shape android:shape="oval">
-            <gradient android:type="radial" android:gradientRadius="380dp" android:startColor="#332E5BFF" android:endColor="#002E5BFF" />
+            <gradient android:type="radial" android:gradientRadius="380dp" android:startColor="#14FFFFFF" android:endColor="#00FFFFFF" />
         </shape>
     </item>
     <item android:right="-240dp" android:bottom="-300dp" android:width="820dp" android:height="680dp" android:gravity="bottom|end">
         <shape android:shape="oval">
-            <gradient android:type="radial" android:gradientRadius="420dp" android:startColor="#2EA24BFF" android:endColor="#00A24BFF" />
+            <gradient android:type="radial" android:gradientRadius="420dp" android:startColor="#0FFFFFFF" android:endColor="#00FFFFFF" />
         </shape>
     </item>
 </layer-list>

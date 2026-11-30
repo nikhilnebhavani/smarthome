@@ -221,15 +221,15 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         int pad = (int) (32 * d);
         box.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF00B1020);
+        bg.setColor(0xF0000000);
         bg.setCornerRadius(20 * d);
-        bg.setStroke((int) (3 * d), 0xFF7C9CFF);
+        bg.setStroke((int) (2 * d), 0xFFFFFFFF);
         box.setBackground(bg);
-        box.addView(label("Phone remote pairing code", 22, 0xFFB0B8C8, false));
+        box.addView(label("Phone remote pairing code", 22, 0xFFA6A6A6, false));
         TextView big = label(code, 72, Color.WHITE, true);
         big.setLetterSpacing(0.25f);
         box.addView(big);
-        box.addView(label("Enter this code on your phone", 16, 0xFFB0B8C8, false));
+        box.addView(label("Enter this code on your phone", 16, 0xFFA6A6A6, false));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,

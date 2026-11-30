@@ -1,4 +1,4 @@
-"""Draws the 180x180 home-screen icon (a D-pad ring on a dark gradient). Standard library only.
+"""Draws the 180x180 home-screen icon (a black & white D-pad ring). Standard library only.
 
 Usage: python3 make_icon.py   ->  assets/icon.png
 """
@@ -12,19 +12,20 @@ S = 180
 
 def pixel(x, y):
     t = (x + y) / (2 * S)
-    bg = (int(11 + 19 * t), int(16 + 11 * t), int(32 + 43 * t))
+    g = int(4 + 22 * t)
+    bg = (g, g, g)
     cx = cy = S / 2
     d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
     if 26 <= d <= 32:                    # inner OK button ring
-        return (124, 156, 255)
+        return (245, 245, 245)
     if d < 26:
-        return (124, 156, 255) if d < 22 else bg
+        return (245, 245, 245) if d < 22 else bg
     if 56 <= d <= 62:                    # outer ring
-        return (238, 241, 248)
+        return (170, 170, 170)
     # four arrow dots on the outer ring area
     for ax, ay in ((cx, cy - 44), (cx, cy + 44), (cx - 44, cy), (cx + 44, cy)):
         if math.hypot(x + 0.5 - ax, y + 0.5 - ay) < 7:
-            return (238, 241, 248)
+            return (170, 170, 170)
     return bg
 
 
