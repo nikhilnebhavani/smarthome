@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b1020">
+<meta name="theme-color" content="#070b18">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,145 +13,248 @@
 <title>TV Remote</title>
 <style>
   :root {
-    --bg: #0b1020; --panel: #141c33; --btn: #1d2745; --btn-press: #2c3b68;
-    --text: #eef1f8; --muted: #95a0bb; --accent: #7c9cff; --good: #6fdc8c; --bad: #ff7b7b;
-    --r: 18px;
+    --bg: #070b18; --bg2: #151036;
+    --glass: rgba(255,255,255,.06); --glass-2: rgba(255,255,255,.10); --line: rgba(255,255,255,.09);
+    --text: #f2f4fa; --muted: #98a2bd; --accent: #8ea6ff; --accent-2: #b07cff; --good: #6fdc8c; --bad: #ff7b7b;
+    --r: 20px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 0; user-select: none; -webkit-user-select: none; }
-  button { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: var(--r);
-    touch-action: manipulation; cursor: pointer; }
-  button:active, button.down { background: var(--btn-press); }
+  html, body { margin: 0; height: 100%; color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  body {
+    display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); user-select: none; -webkit-user-select: none;
+    background:
+      radial-gradient(120% 60% at 0% 0%, rgba(46,91,255,.22), transparent 60%),
+      radial-gradient(120% 70% at 100% 100%, rgba(162,75,255,.20), transparent 60%),
+      linear-gradient(160deg, var(--bg), #0c1226 55%, var(--bg2));
+    background-attachment: fixed;
+  }
+  svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 
-  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 8px; }
-  header h1 { font-size: 18px; margin: 0; font-weight: 700; }
-  #status { font-size: 13px; color: var(--muted); text-align: right; }
-  #status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; }
-  #status.on .dot { background: var(--good); }
+  /* Buttons: glass, with a quick press-in animation */
+  button { font: inherit; color: var(--text); background: var(--glass); border: 1px solid var(--line); border-radius: var(--r);
+    touch-action: manipulation; cursor: pointer; position: relative; overflow: hidden;
+    transition: transform .09s ease, background .15s ease; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  button.down, button:active { transform: scale(.94); background: var(--glass-2); }
+  button .ripple { position: absolute; border-radius: 50%; background: rgba(255,255,255,.25); transform: scale(0);
+    animation: ripple .45s ease-out forwards; pointer-events: none; }
+  @keyframes ripple { to { transform: scale(2.6); opacity: 0; } }
 
-  main { flex: 1; overflow-y: auto; padding: 8px 16px 16px; }
-  section { display: none; max-width: 480px; margin: 0 auto; }
-  section.active { display: block; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 6px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand .logo { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0b1020; }
+  .brand .logo svg { width: 20px; height: 20px; }
+  .brand h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  .brand small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+  #status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+    background: var(--glass); border: 1px solid var(--line); padding: 7px 12px; border-radius: 99px; }
+  #status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  #status.on .dot { background: var(--good); box-shadow: 0 0 0 0 rgba(111,220,140,.6); animation: pulse 2.4s ease-out 3; }
+  @keyframes pulse { to { box-shadow: 0 0 0 8px rgba(111,220,140,0); } }
 
-  .row { display: grid; gap: 10px; margin-bottom: 10px; }
-  .row.c3 { grid-template-columns: repeat(3, 1fr); }
-  .row.c4 { grid-template-columns: repeat(4, 1fr); }
-  .row button { height: 56px; font-size: 15px; }
-  .small { font-size: 13px !important; color: var(--muted); }
+  main { flex: 1; overflow-y: auto; padding: 8px 18px 18px; -webkit-overflow-scrolling: touch; }
+  section { display: none; max-width: 460px; margin: 0 auto; }
+  section.active { display: block; animation: enter .28s cubic-bezier(.2,.8,.2,1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
-  .dpad { position: relative; width: min(78vw, 300px); aspect-ratio: 1; margin: 14px auto 18px; }
-  .dpad button { position: absolute; width: 33%; height: 33%; font-size: 26px; border-radius: 22px; }
-  .dpad .up { top: 0; left: 33.5%; } .dpad .down { bottom: 0; left: 33.5%; }
-  .dpad .left { left: 0; top: 33.5%; } .dpad .right { right: 0; top: 33.5%; }
-  .dpad .ok { top: 33.5%; left: 33.5%; border-radius: 50%; background: var(--accent); color: #0b1020; font-weight: 800; font-size: 20px; }
-  .dpad .ok:active, .dpad .ok.down { background: #a8bcff; }
+  .seg { display: flex; background: var(--glass); border: 1px solid var(--line); border-radius: 14px; padding: 4px; margin: 6px 0 4px; position: relative; }
+  .seg button { flex: 1; height: 38px; background: transparent; border: 0; font-size: 14px; border-radius: 10px; color: var(--muted); z-index: 1; }
+  .seg button.sel { color: var(--text); }
+  .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 10px;
+    background: var(--glass-2); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  .seg.right .thumb { transform: translateX(100%); }
 
-  #pad { height: min(58vh, 380px); border-radius: 24px; background: var(--panel); border: 1px solid #263257;
-    display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center;
-    touch-action: none; margin: 10px 0 14px; padding: 20px; }
-  .toggle { display: flex; gap: 8px; background: var(--panel); border-radius: 14px; padding: 4px; margin: 4px 0 6px; }
-  .toggle button { flex: 1; height: 38px; background: transparent; font-size: 14px; border-radius: 10px; }
-  .toggle button.sel { background: var(--btn-press); }
+  /* D-pad: one ring split into four arrows around a glowing OK button */
+  .dpad { position: relative; width: min(76vw, 290px); aspect-ratio: 1; margin: 20px auto 22px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 35%, rgba(255,255,255,.10), rgba(255,255,255,.03));
+    border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 20px 50px rgba(0,0,0,.35); }
+  .dpad button.dir { position: absolute; width: 34%; height: 34%; background: transparent; border: 0; border-radius: 50%; color: var(--muted); }
+  .dpad button.dir:active, .dpad button.dir.down { color: var(--text); background: rgba(255,255,255,.07); transform: scale(.92); }
+  .dpad .d-up { top: 1%; left: 33%; } .dpad .d-down { bottom: 1%; left: 33%; }
+  .dpad .d-left { left: 1%; top: 33%; } .dpad .d-right { right: 1%; top: 33%; }
+  .dpad .dir svg { width: 30px; height: 30px; }
+  .dpad .ok { position: absolute; inset: 31%; border-radius: 50%; border: 0; font-weight: 750; font-size: 17px; letter-spacing: .04em; color: #0b1020;
+    background: linear-gradient(145deg, #b4c4ff, var(--accent) 55%, #7f8cff); box-shadow: 0 10px 30px rgba(142,166,255,.35); }
+  .dpad .ok:active, .dpad .ok.down { transform: scale(.93); background: linear-gradient(145deg, #c9d5ff, #9fb3ff); }
 
-  textarea { width: 100%; min-height: 120px; resize: vertical; background: var(--panel); color: var(--text);
-    border: 1px solid #263257; border-radius: var(--r); padding: 14px; font: inherit; font-size: 18px; user-select: text; -webkit-user-select: text; }
-  label.live { display: flex; align-items: center; gap: 10px; margin: 10px 2px; color: var(--muted); font-size: 14px; }
-  label.live input { width: 20px; height: 20px; }
-  .hint { color: var(--muted); font-size: 13px; margin: 6px 2px 14px; }
+  #pad { height: min(56vh, 380px); border-radius: 28px; background: var(--glass); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: var(--muted); text-align: center;
+    touch-action: none; margin: 16px 0 18px; position: relative; overflow: hidden; }
+  #pad svg { width: 40px; height: 40px; opacity: .5; }
+  #pad .trail { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, rgba(142,166,255,.55), transparent 70%); animation: fade .5s ease-out forwards; }
+  @keyframes fade { to { opacity: 0; transform: scale(1.8); } }
 
-  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 12px; }
-  .apps button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px; font-size: 12px; background: var(--panel); }
-  .apps img { width: 52px; height: 52px; border-radius: 12px; }
-  .apps span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-  .list button { width: 100%; height: 56px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; }
-  .list .on { color: var(--good); font-size: 13px; }
-  h2 { font-size: 14px; color: var(--accent); margin: 18px 2px 10px; text-transform: uppercase; letter-spacing: .06em; }
+  .grid { display: grid; gap: 10px; margin-bottom: 10px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+  .grid button { height: 58px; font-size: 14px; }
+  .grid button.lbl { flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+  .grid button.lbl svg { color: var(--text); }
+  .vol { display: grid; grid-template-columns: 1fr 1fr; background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .vol button { border: 0; border-radius: 0; background: transparent; height: 58px; }
+  .vol button + button { border-left: 1px solid var(--line); }
 
-  nav { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border-top: 1px solid #222c4c;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
-  nav button { background: transparent; height: 54px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-  nav button b { font-size: 20px; font-weight: 400; }
-  nav button.sel { color: var(--text); }
+  textarea { width: 100%; min-height: 130px; resize: vertical; background: var(--glass); color: var(--text);
+    border: 1px solid var(--line); border-radius: var(--r); padding: 16px; font: inherit; font-size: 18px; outline: none;
+    user-select: text; -webkit-user-select: text; transition: border-color .2s; }
+  textarea:focus { border-color: rgba(142,166,255,.6); }
+  .switch { display: flex; align-items: center; justify-content: space-between; margin: 12px 2px; color: var(--muted); font-size: 14px; }
+  .switch input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 99px; background: var(--glass-2);
+    position: relative; transition: background .2s; margin: 0; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(18px); }
+  .primary { background: linear-gradient(135deg, var(--accent), #7f8cff); color: #0b1020; font-weight: 700; border: 0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 2px 14px; display: flex; gap: 8px; }
+  .hint svg { width: 18px; height: 18px; opacity: .8; }
 
-  #pair { position: fixed; inset: 0; background: rgba(5,8,18,.96); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 10; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; }
+  .apps button { flex-direction: column; gap: 9px; padding: 14px 6px 12px; font-size: 12px; opacity: 0; animation: enter .3s ease forwards; }
+  .apps img { width: 54px; height: 54px; border-radius: 14px; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+  .apps span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; color: var(--muted); }
+  .list button { width: 100%; height: 60px; margin-bottom: 10px; justify-content: space-between; padding: 0 18px; }
+  .list .l { display: flex; align-items: center; gap: 12px; }
+  .list .tag { color: var(--good); font-size: 12px; }
+  .list .tag.muted { color: var(--muted); }
+  h2 { font-size: 12px; color: var(--muted); margin: 18px 4px 10px; text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+  .ram { background: var(--glass); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; margin-bottom: 10px; }
+  .ram .row { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+  .ram .row b { color: var(--text); font-size: 22px; font-weight: 650; }
+  .bar { height: 8px; border-radius: 99px; background: var(--glass-2); margin: 12px 0 14px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .ram button { width: 100%; height: 48px; }
+
+  nav { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 12px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(18,22,42,.82); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--line); border-radius: 22px; padding: 6px; }
+  nav button { background: transparent; border: 0; height: 56px; font-size: 11px; color: var(--muted); flex-direction: column; gap: 3px; border-radius: 16px; transition: color .2s, background .2s; }
+  nav button.sel { color: var(--text); background: var(--glass-2); }
+  nav button.sel svg { color: var(--accent); }
+
+  #pair { position: fixed; inset: 0; background: rgba(5,8,18,.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    display: none; align-items: center; justify-content: center; padding: 24px; z-index: 10; }
   #pair.show { display: flex; }
-  #pair .card { background: var(--panel); border-radius: 24px; padding: 28px 22px; width: 100%; max-width: 380px; text-align: center; }
-  #pair h3 { margin: 0 0 8px; font-size: 22px; }
-  #pair p { color: var(--muted); margin: 0 0 18px; }
-  #pin { width: 100%; font-size: 34px; letter-spacing: .4em; text-align: center; padding: 12px; border-radius: 16px; border: 1px solid #263257;
-    background: var(--bg); color: var(--text); margin-bottom: 14px; user-select: text; -webkit-user-select: text; }
+  #pair .card { background: rgba(22,28,54,.95); border: 1px solid var(--line); border-radius: 28px; padding: 30px 22px; width: 100%; max-width: 380px;
+    text-align: center; animation: pop .35s cubic-bezier(.2,.9,.3,1.2); }
+  @keyframes pop { from { opacity: 0; transform: scale(.92) translateY(10px); } to { opacity: 1; transform: none; } }
+  #pair .logo { width: 58px; height: 58px; margin: 0 auto 14px; border-radius: 18px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0b1020; }
+  #pair .logo svg { width: 30px; height: 30px; }
+  #pair h3 { margin: 0 0 6px; font-size: 22px; }
+  #pair p { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
+  #pin { width: 100%; font-size: 34px; letter-spacing: .5em; text-indent: .5em; text-align: center; padding: 12px; border-radius: 16px;
+    border: 1px solid var(--line); background: rgba(0,0,0,.25); color: var(--text); margin: 14px 0 4px; outline: none; user-select: text; -webkit-user-select: text; }
   #pair button { width: 100%; height: 52px; margin-top: 8px; }
-  #pair .primary { background: var(--accent); color: #0b1020; font-weight: 700; }
   #pairMsg { min-height: 20px; color: var(--bad); font-size: 14px; margin-top: 10px; }
+  #pair.shake .card { animation: shake .35s; }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 
-  #toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-    background: #26314f; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
-  #toast.show { opacity: 1; }
+  #toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px);
+    background: rgba(30,38,70,.95); border: 1px solid var(--line); padding: 11px 16px; border-radius: 14px; font-size: 14px;
+    opacity: 0; transition: opacity .2s, transform .25s cubic-bezier(.2,.8,.2,1); pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .apps button { opacity: 1; } }
 </style>
 </head>
 <body>
+<!-- Icons (Material Design, Apache 2.0) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></symbol>
+  <symbol id="i-vdown" viewBox="0 0 24 24"><path d="M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z"/></symbol>
+  <symbol id="i-vup" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-rew" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></symbol>
+  <symbol id="i-ff" viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></symbol>
+  <symbol id="i-input" viewBox="0 0 24 24"><path d="M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14c0-1.11-.9-2-2-2zM11 16l4-4-4-4v3H1v2h10v3z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><path d="M15 9H9c-.55 0-1 .45-1 1v12c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V10c0-.55-.45-1-1-1zm-3 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM7.05 6.05l1.41 1.41a5.022 5.022 0 0 1 7.08 0l1.41-1.41C15.68 4.78 13.93 4 12 4s-3.68.78-4.95 2.05zM12 0C8.96 0 6.21 1.23 4.22 3.22l1.41 1.41C7.26 3.01 9.51 2 12 2s4.74 1.01 6.36 2.64l1.41-1.41C17.79 1.23 15.04 0 12 0z"/></symbol>
+  <symbol id="i-kbd" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></symbol>
+  <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11.24V7.5a2.5 2.5 0 0 1 5 0v3.74c1.21-.81 2-2.18 2-3.74C16 5.01 13.99 3 11.5 3S7 5.01 7 7.5c0 1.56.79 2.93 2 3.74zm9.84 4.63-4.54-2.26c-.17-.07-.35-.11-.54-.11H13v-6c0-.83-.67-1.5-1.5-1.5S10 6.67 10 7.5v10.74l-3.43-.72c-.08-.01-.15-.03-.24-.03-.31 0-.59.13-.79.33l-.79.8 4.94 4.94c.27.27.65.44 1.06.44h6.79c.75 0 1.33-.55 1.44-1.28l.75-5.27c.01-.07.02-.14.02-.2 0-.62-.38-1.16-.91-1.38z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></symbol>
+  <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z"/></symbol>
+  <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 7v4H5.83l3.58-3.59L8 6l-6 6 6 6 1.41-1.41L5.83 13H21V7z"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></symbol>
+  <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.98 2.63-2.31 2.98l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5zm-1 4h-2.19l2 2H16zM2 4.27l3.11 3.11A4.991 4.991 0 0 0 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.59 1.21-2.9 2.76-3.07L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4L20 19.74 3.27 3 2 4.27z"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><path d="M21 6h-7.59l3.29-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3c-1.1 0-2 .89-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.11-.9-2-2-2zm0 14H3V8h18v12zM9 10v8l7-4z"/></symbol>
+</svg>
+
 <header>
-  <h1>TV Remote</h1>
+  <div class="brand">
+    <div class="logo"><svg><use href="#i-tv"/></svg></div>
+    <div><h1>TV Remote</h1><small id="tvName">Smart Home</small></div>
+  </div>
   <div id="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
 </header>
 
 <main>
   <!-- REMOTE -->
   <section id="tab-remote" class="active">
-    <div class="toggle">
+    <div class="seg" id="seg"><span class="thumb"></span>
       <button id="modeButtons" class="sel">Buttons</button>
       <button id="modeTouch">Touchpad</button>
     </div>
 
     <div id="buttonsView">
       <div class="dpad">
-        <button class="up" data-key="19" data-repeat>▲</button>
-        <button class="left" data-key="21" data-repeat>◀</button>
+        <button class="dir d-up" data-key="19" data-repeat aria-label="Up"><svg><use href="#i-up"/></svg></button>
+        <button class="dir d-left" data-key="21" data-repeat aria-label="Left"><svg><use href="#i-left"/></svg></button>
         <button class="ok" data-key="23">OK</button>
-        <button class="right" data-key="22" data-repeat>▶</button>
-        <button class="down" data-key="20" data-repeat>▼</button>
+        <button class="dir d-right" data-key="22" data-repeat aria-label="Right"><svg><use href="#i-right"/></svg></button>
+        <button class="dir d-down" data-key="20" data-repeat aria-label="Down"><svg><use href="#i-down"/></svg></button>
       </div>
     </div>
     <div id="touchView" hidden>
-      <div id="pad">Swipe to move<br>Tap for OK</div>
+      <div id="pad"><svg><use href="#i-touch"/></svg>Swipe to move · Tap for OK</div>
     </div>
 
-    <div class="row c3">
-      <button data-key="4">↩ Back</button>
-      <button data-key="3">⌂ Home</button>
-      <button data-key="82">☰ Menu</button>
+    <div class="grid g3">
+      <button class="lbl" data-key="4"><svg><use href="#i-back"/></svg>Back</button>
+      <button class="lbl" data-key="3"><svg><use href="#i-home"/></svg>Home</button>
+      <button class="lbl" data-key="82"><svg><use href="#i-menu"/></svg>Menu</button>
     </div>
-    <div class="row c4">
-      <button data-key="25" data-repeat>🔉</button>
-      <button data-key="24" data-repeat>🔊</button>
-      <button data-key="164">🔇</button>
-      <button data-key="85">⏯</button>
+    <div class="grid" style="grid-template-columns: 2fr 1fr 1fr">
+      <div class="vol">
+        <button data-key="25" data-repeat aria-label="Volume down"><svg><use href="#i-vdown"/></svg></button>
+        <button data-key="24" data-repeat aria-label="Volume up"><svg><use href="#i-vup"/></svg></button>
+      </div>
+      <button data-key="164" aria-label="Mute"><svg><use href="#i-mute"/></svg></button>
+      <button data-key="85" aria-label="Play or pause"><svg><use href="#i-play"/></svg></button>
     </div>
-    <div class="row c4">
-      <button data-key="89" data-repeat>⏪</button>
-      <button data-key="90" data-repeat>⏩</button>
-      <button data-key="178" class="small">Source</button>
-      <button data-key="26" class="small">⏻ Power</button>
+    <div class="grid g4">
+      <button data-key="89" data-repeat aria-label="Rewind"><svg><use href="#i-rew"/></svg></button>
+      <button data-key="90" data-repeat aria-label="Fast forward"><svg><use href="#i-ff"/></svg></button>
+      <button class="lbl" data-key="178"><svg><use href="#i-input"/></svg>Source</button>
+      <button class="lbl" data-key="26"><svg><use href="#i-power"/></svg>Power</button>
     </div>
   </section>
 
   <!-- TYPE -->
   <section id="tab-type">
-    <textarea id="txt" placeholder="Type or tap 🎤 on your keyboard to speak…" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-    <label class="live"><input type="checkbox" id="live"> Live typing (letters appear on the TV as you type)</label>
-    <div class="row c3">
+    <textarea id="txt" placeholder="Type here, or tap the mic on your keyboard to speak…" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+    <label class="switch">Live typing — letters appear on the TV as you type <input type="checkbox" id="live"></label>
+    <div class="grid g3">
       <button id="send">Send</button>
-      <button id="sendEnter">Send + ⏎</button>
-      <button data-key="67" data-repeat>⌫</button>
+      <button id="sendEnter" class="primary"><svg><use href="#i-enter"/></svg>Search</button>
+      <button data-key="67" data-repeat aria-label="Backspace"><svg><use href="#i-backspace"/></svg></button>
     </div>
-    <div class="row c3">
-      <button id="clearTv" class="small">Clear TV box</button>
-      <button data-key="66" class="small">⏎ Enter</button>
-      <button data-key="4" class="small">↩ Back</button>
+    <div class="grid g3">
+      <button class="lbl" id="clearTv"><svg><use href="#i-clear"/></svg>Clear TV box</button>
+      <button class="lbl" data-key="66"><svg><use href="#i-enter"/></svg>Enter</button>
+      <button class="lbl" data-key="4"><svg><use href="#i-back"/></svg>Back</button>
     </div>
-    <p class="hint">First select a search or text box on the TV. Voice: tap the 🎤 on your phone's keyboard and speak.</p>
+    <p class="hint"><svg><use href="#i-mic"/></svg><span>Select a search box on the TV first. To speak, tap the mic on your phone's keyboard.</span></p>
   </section>
 
   <!-- APPS -->
@@ -161,31 +264,36 @@
 
   <!-- TV -->
   <section id="tab-tv">
+    <div class="ram">
+      <div class="row"><span>Free memory</span><span><b id="ramFree">–</b> / <span id="ramTotal">–</span> MB</span></div>
+      <div class="bar"><i id="ramBar"></i></div>
+      <button id="freeRam"><svg><use href="#i-settings"/></svg>Free up RAM</button>
+    </div>
     <h2>Inputs</h2>
     <div class="list" id="inputs"></div>
     <h2>System</h2>
     <div class="list">
-      <button id="freeRam"><span>🧹 Free up RAM</span><span class="small" id="ramNow"></span></button>
-      <button data-key="176"><span>⚙ Settings</span></button>
-      <button data-key="223"><span>🌙 Sleep</span></button>
-      <button id="unpair"><span>Unpair this phone</span></button>
+      <button data-key="176"><span class="l"><svg><use href="#i-settings"/></svg>Settings</span></button>
+      <button data-key="223"><span class="l"><svg><use href="#i-moon"/></svg>Sleep</span></button>
+      <button id="unpair"><span class="l"><svg><use href="#i-unlink"/></svg>Unpair this phone</span></button>
     </div>
   </section>
 </main>
 
 <nav>
-  <button data-tab="remote" class="sel"><b>✛</b>Remote</button>
-  <button data-tab="type"><b>⌨</b>Type</button>
-  <button data-tab="apps"><b>▦</b>Apps</button>
-  <button data-tab="tv"><b>📺</b>TV</button>
+  <button data-tab="remote" class="sel"><svg><use href="#i-remote"/></svg>Remote</button>
+  <button data-tab="type"><svg><use href="#i-kbd"/></svg>Type</button>
+  <button data-tab="apps"><svg><use href="#i-apps"/></svg>Apps</button>
+  <button data-tab="tv"><svg><use href="#i-tv"/></svg>TV</button>
 </nav>
 
 <div id="pair">
   <div class="card">
+    <div class="logo"><svg><use href="#i-tv"/></svg></div>
     <h3>Pair with your TV</h3>
-    <p>Tap the button, then enter the 4-digit code shown on the TV.</p>
+    <p>Tap the button, then enter the 4-digit code that appears on the TV.</p>
     <button class="primary" id="pairStart">Show code on TV</button>
-    <input id="pin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="one-time-code">
+    <input id="pin" inputmode="numeric" maxlength="4" placeholder="····" autocomplete="one-time-code">
     <button id="pairGo">Pair</button>
     <div id="pairMsg"></div>
   </div>
@@ -219,17 +327,28 @@
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
   }
+  function ripple(b, e) {
+    const r = b.getBoundingClientRect(), s = Math.max(r.width, r.height);
+    const el = document.createElement('span'); el.className = 'ripple';
+    el.style.width = el.style.height = s + 'px';
+    el.style.left = ((e.clientX || r.left + r.width / 2) - r.left - s / 2) + 'px';
+    el.style.top = ((e.clientY || r.top + r.height / 2) - r.top - s / 2) + 'px';
+    b.appendChild(el); setTimeout(() => el.remove(), 460);
+  }
+  document.addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (b && !b.closest('.seg')) ripple(b, e); });
 
   // ---------- status ----------
   async function refreshStatus() {
     try {
       const s = await api('/api/status');
       $('#status').classList.add('on');
-      $('#statusText').textContent = `Free RAM ${s.freeMb} MB`;
-      $('#ramNow').textContent = `${s.freeMb} / ${s.totalMb} MB free`;
+      $('#statusText').textContent = `${s.freeMb} MB free`;
+      $('#tvName').textContent = s.model || 'Smart Home';
+      $('#ramFree').textContent = s.freeMb; $('#ramTotal').textContent = s.totalMb;
+      $('#ramBar').style.width = Math.max(4, Math.min(100, 100 - (s.freeMb / s.totalMb) * 100)) + '%';
     } catch (e) {
       $('#status').classList.remove('on');
-      $('#statusText').textContent = token ? 'TV not reachable' : 'Not paired';
+      $('#statusText').textContent = token ? 'TV offline' : 'Not paired';
     }
   }
 
@@ -251,18 +370,24 @@
   function setMode(touch) {
     $('#buttonsView').hidden = touch; $('#touchView').hidden = !touch;
     $('#modeButtons').classList.toggle('sel', !touch); $('#modeTouch').classList.toggle('sel', touch);
+    $('#seg').classList.toggle('right', touch);
     localStorage.setItem('tvb_touch', touch ? '1' : '');
   }
   setMode(!!localStorage.getItem('tvb_touch'));
   (() => {
     const pad = $('#pad'); const STEP = 40;
     let sx, sy, ox, oy, t0, moved;
-    pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); sx = ox = e.clientX; sy = oy = e.clientY; t0 = Date.now(); moved = false; });
+    const dot = (e) => {
+      const r = pad.getBoundingClientRect(), d = document.createElement('span');
+      d.className = 'trail'; d.style.left = (e.clientX - r.left) + 'px'; d.style.top = (e.clientY - r.top) + 'px';
+      pad.appendChild(d); setTimeout(() => d.remove(), 520);
+    };
+    pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); sx = ox = e.clientX; sy = oy = e.clientY; t0 = Date.now(); moved = false; dot(e); });
     pad.addEventListener('pointermove', (e) => {
       if (sx === undefined) return;
       const dx = e.clientX - ox, dy = e.clientY - oy;
       if (Math.abs(dx) >= STEP || Math.abs(dy) >= STEP) {
-        moved = true; buzz();
+        moved = true; buzz(); dot(e);
         if (Math.abs(dx) > Math.abs(dy)) key(dx > 0 ? 22 : 21); else key(dy > 0 ? 20 : 19);
         ox = e.clientX; oy = e.clientY;
       }
@@ -297,8 +422,9 @@
     try {
       const apps = await api('/api/apps');
       box.innerHTML = '';
-      apps.forEach((a) => {
+      apps.forEach((a, n) => {
         const b = document.createElement('button');
+        b.style.animationDelay = (n * 35) + 'ms';
         const img = document.createElement('img');
         img.loading = 'lazy'; img.alt = '';
         img.src = `/api/icon?pkg=${encodeURIComponent(a.pkg)}&t=${encodeURIComponent(token)}`;
@@ -316,11 +442,15 @@
     try {
       const list = await api('/api/inputs');
       box.innerHTML = '';
-      if (!list.length) box.innerHTML = '<p class="hint">No inputs found.</p>';
+      if (!list.length) box.innerHTML = '<p class="hint">No TV inputs on this device.</p>';
       list.forEach((i) => {
         const b = document.createElement('button');
-        const l = document.createElement('span'); l.textContent = i.label;
-        const s = document.createElement('span'); s.className = 'on'; s.textContent = i.connected && i.id !== 'live' ? '● connected' : '';
+        const l = document.createElement('span'); l.className = 'l';
+        l.innerHTML = `<svg><use href="#${i.id === 'live' ? 'i-live' : 'i-input'}"/></svg>`;
+        l.append(document.createTextNode(i.label));
+        const s = document.createElement('span');
+        s.className = 'tag' + (i.connected ? '' : ' muted');
+        s.textContent = i.id === 'live' ? '' : (i.connected ? '● connected' : 'not connected');
         b.append(l, s);
         b.onclick = () => { buzz(); queue(() => api('/api/input', { id: i.id })).then(() => toast('Switching to ' + i.label)); };
         box.append(b);
@@ -359,7 +489,10 @@
     if (r.ok && j.token) {
       token = j.token; localStorage.setItem('tvb_token', token);
       $('#pair').classList.remove('show'); $('#pin').value = ''; toast('Paired ✓'); refreshStatus();
-    } else { $('#pairMsg').textContent = j.error || 'Pairing failed'; }
+    } else {
+      $('#pairMsg').textContent = j.error || 'Pairing failed';
+      const p = $('#pair'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake');
+    }
   };
   $('#pin').addEventListener('input', (e) => { if (e.target.value.length === 4) $('#pairGo').click(); });
 
