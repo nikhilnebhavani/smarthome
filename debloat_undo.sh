@@ -27,3 +27,6 @@ cd "$(dirname "$0")"
 
 # Bring back the Zeasn app store
 ./adbr.sh 'cmd package install-existing --user 0 zeasn.open.technical.tv.store'
+
+# Turn the Bluetooth software back on (the TV has no Bluetooth chip, so this only matters for a USB dongle)
+./adbr.sh 'pm enable com.android.bluetooth; settings put global bluetooth_on 1'

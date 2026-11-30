@@ -118,6 +118,8 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         }
         if (!post && p.equals("/manifest.webmanifest")) return new WebServer.Response(200, "application/manifest+json", asset("manifest.webmanifest"));
         if (!post && p.equals("/icon.png")) return new WebServer.Response(200, "image/png", asset("icon.png"));
+        if (!post && p.equals("/brand.png")) return new WebServer.Response(200, "image/png", asset("brand.png"));
+        if (!post && p.equals("/bg.jpg")) return new WebServer.Response(200, "image/jpeg", asset("bg.jpg"));
 
         if (post && p.equals("/api/pair/start")) { startPairing(); return ok(); }
         if (post && p.equals("/api/pair")) return pair(r.json().optString("pin"));
@@ -130,8 +132,13 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
                 int code = b.optInt("code", -1);
                 if (code <= 0 || code > 400) return WebServer.Response.json(400, WebServer.err("bad key"));
                 boolean longPress = b.optBoolean("long");
-                input.execute(() -> injectKey(code, longPress));
-                return ok();
+                // Reply only after the key has really been pressed on the TV, so the phone's
+                // "Sent" tick means it happened (not just that the request arrived).
+                long t0 = SystemClock.uptimeMillis();
+                Future<Boolean> f = input.submit(() -> injectKey(code, longPress));
+                boolean done = f.get(4, TimeUnit.SECONDS);
+                if (!done) return WebServer.Response.json(500, WebServer.err("TV did not accept the key"));
+                return WebServer.Response.json(200, new JSONObject().put("ok", true).put("ms", SystemClock.uptimeMillis() - t0));
             }
             case "/api/text": {
                 JSONObject b = r.json();
@@ -262,11 +269,11 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
 
     // ------------------------------------------------------------ keys & text
 
-    private void injectKey(int code, boolean longPress) {
+    private boolean injectKey(int code, boolean longPress) {
         try {
             if (!longPress) {
                 inst.sendKeyDownUpSync(code);
-                return;
+                return true;
             }
             long down = SystemClock.uptimeMillis();
             KeyEvent ev = new KeyEvent(down, down, KeyEvent.ACTION_DOWN, code, 0);
@@ -274,8 +281,9 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
             SystemClock.sleep(600);
             inst.sendKeySync(KeyEvent.changeTimeRepeat(ev, SystemClock.uptimeMillis(), 1, KeyEvent.FLAG_LONG_PRESS));
             inst.sendKeySync(new KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0));
-        } catch (Exception ignored) {
-            // e.g. SecurityException if not signed with the platform key
+            return true;
+        } catch (Exception e) {
+            return false;   // e.g. SecurityException if not signed with the platform key
         }
     }
 

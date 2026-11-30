@@ -74,8 +74,8 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     // Sizes in dp (the TV renders at 1280x720, density 1)
-    private static final int SIDE = 44, CARD_W = 186, APP_H = 100, INPUT_H = 86, QUICK_H = 84;
-    private static final int GLOW = 6, MOST_USED = 6, ALL_COLS = 6;
+    private static final int SIDE = 40, CARD_W = 182, APP_H = 104, INPUT_H = 88, QUICK_H = 96;
+    private static final int GLOW = 6, MOST_USED = 5, ALL_COLS = 6;
     // Palette: black & white only (app logos keep their own colours)
     private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF9A9A9A, CARD = 0xFF151515, CARD_LIT = 0xFF242424,
             PILL = 0x1FFFFFFF;
@@ -214,11 +214,11 @@ public class MainActivity extends Activity {
 
     private View buildUi() {
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundResource(R.drawable.home_bg);
 
         home = new LinearLayout(this);
         home.setOrientation(LinearLayout.VERTICAL);
-        home.setPadding(dp(SIDE), dp(24), dp(SIDE), dp(16));
+        home.setPadding(dp(SIDE), dp(16), dp(SIDE), dp(16));
         home.setClipChildren(false);
         home.setClipToPadding(false);
         root.addView(home, new FrameLayout.LayoutParams(-1, -1));
@@ -228,11 +228,8 @@ public class MainActivity extends Activity {
         mostRow = row(home);
         inputsTitle = sectionTitle(home, "Inputs");
         inputsRow = row(home);
-        allAppsButton = buildAllAppsButton();
-        home.addView(allAppsButton, new LinearLayout.LayoutParams(-2, -2));
-        sections.add(allAppsButton);
         sectionTitle(home, "Quick settings");
-        quickRow = row(home);
+        quickRow = panel(home);
 
         root.addView(buildAllAppsPage(), new FrameLayout.LayoutParams(-1, -1));
         return root;
@@ -246,12 +243,16 @@ public class MainActivity extends Activity {
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        greeting = text("", 17, TEXT, "sans-serif-medium");
-        greeting.setLetterSpacing(0.06f);
+        ImageView brand = new ImageView(this);
+        brand.setImageResource(R.drawable.brand);
+        brand.setAdjustViewBounds(true);
+        left.addView(brand, new LinearLayout.LayoutParams(-2, dp(33)));
+        greeting = text("", 30, TEXT, "sans-serif-medium");
+        greeting.setPadding(0, dp(2), 0, 0);
         TextClock time = new TextClock(this);
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
-        styleText(time, 82, TEXT, "sans-serif-thin");
+        styleText(time, 80, TEXT, "sans-serif-thin");
         time.setIncludeFontPadding(false);
         time.setPadding(0, dp(2), 0, 0);
         TextClock date = new TextClock(this);
@@ -300,11 +301,54 @@ public class MainActivity extends Activity {
     }
 
     private TextView sectionTitle(LinearLayout parent, String t) {
-        TextView tv = text(t, 20, TEXT, "sans-serif-medium");
-        tv.setPadding(dp(GLOW), dp(10), 0, dp(0));
+        TextView tv = text(t, 22, TEXT, "sans-serif-medium");
+        tv.setPadding(dp(GLOW), dp(12), 0, dp(0));
         parent.addView(tv);
         sections.add(tv);
         return tv;
+    }
+
+    /** One long rounded panel; its segments are added by buildQuickRow(). */
+    private LinearLayout panel(LinearLayout parent) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.HORIZONTAL);
+        p.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xE6141414);
+        bg.setCornerRadius(dp(22));
+        bg.setStroke(dp(1), 0xFF2C2C2C);
+        p.setBackground(bg);
+        p.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(QUICK_H));
+        lp.setMargins(dp(GLOW), dp(8), dp(GLOW), 0);
+        parent.addView(p, lp);
+        sections.add(p);
+        return p;
+    }
+
+    /** A focusable segment of the Quick settings panel; white outline and lift when focused. */
+    private void segment(int iconRes, String label, View.OnClickListener click) {
+        if (quickRow.getChildCount() > 0) {
+            View div = new View(this);
+            div.setBackgroundColor(0xFF2E2E2E);
+            quickRow.addView(div, new LinearLayout.LayoutParams(dp(1), dp(46)));
+        }
+        FrameLayout seg = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(0x00000000);
+        seg.setBackground(bg);
+        seg.setFocusable(true);
+        seg.setClickable(true);
+        seg.setDefaultFocusHighlightEnabled(false);   // no grey system square behind our outline
+        seg.addView(iconContent(iconRes, label, 30, 18), new FrameLayout.LayoutParams(-1, -1));
+        seg.setOnClickListener(click);
+        seg.setOnFocusChangeListener((v, focused) -> {
+            bg.setColor(focused ? 0xFF2A2A2A : 0x00000000);
+            bg.setStroke(focused ? dp(3) : 0, Color.WHITE);
+            v.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f).setDuration(150).start();
+        });
+        quickRow.addView(seg, new LinearLayout.LayoutParams(0, -1, 1f));
     }
 
     private LinearLayout row(LinearLayout parent) {
@@ -315,38 +359,6 @@ public class MainActivity extends Activity {
         parent.addView(r, new LinearLayout.LayoutParams(-1, -2));
         sections.add(r);
         return r;
-    }
-
-    /** "All apps ›" text button; white pill when focused. */
-    private View buildAllAppsButton() {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.HORIZONTAL);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(14), dp(6), dp(10), dp(6));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        TextView t = text("All apps", 20, TEXT, "sans-serif-medium");
-        ImageView chev = new ImageView(this);
-        chev.setImageResource(R.drawable.ic_chevron);
-        chev.setImageTintList(ColorStateList.valueOf(TEXT));
-        b.addView(t);
-        b.addView(chev, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        b.setFocusable(true);
-        b.setClickable(true);
-        b.setOnClickListener(v -> openAllApps());
-        GradientDrawable bg = rounded(0x00FFFFFF, 20);
-        b.setBackground(bg);
-        b.setOnFocusChangeListener((v, focused) -> {
-            bg.setColor(focused ? 0xFFFFFFFF : 0x00FFFFFF);
-            int c = focused ? Color.BLACK : TEXT;
-            t.setTextColor(c);
-            chev.setImageTintList(ColorStateList.valueOf(c));
-            v.animate().scaleX(focused ? 1.05f : 1f).scaleY(focused ? 1.05f : 1f).setDuration(150).start();
-        });
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding(0, dp(8), 0, 0);
-        wrap.addView(b, lp);
-        wrap.setTag(b);
-        return wrap;
     }
 
     // ---------------------------------------------------------------- cards
@@ -378,6 +390,7 @@ public class MainActivity extends Activity {
         c.setClipToOutline(true);
         c.setFocusable(true);
         c.setClickable(true);
+        c.setDefaultFocusHighlightEnabled(false);
         c.addView(content, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(dp(wDp), dp(hDp));
         clp.setMargins(dp(GLOW), dp(GLOW), dp(GLOW), dp(GLOW));
@@ -427,16 +440,20 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    /** Icon above a label (inputs and quick settings). */
     private View iconContent(int iconRes, String label) {
+        return iconContent(iconRes, label, 30, 17);
+    }
+
+    /** Icon above a label (inputs, quick settings, All apps tile). */
+    private View iconContent(int iconRes, String label, int iconDp, int textSp) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER);
         ImageView iv = new ImageView(this);
         iv.setImageResource(iconRes);
         iv.setImageTintList(ColorStateList.valueOf(TEXT));
-        l.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
-        TextView t = text(label, 17, TEXT, "sans-serif");
+        l.addView(iv, new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
+        TextView t = text(label, textSp, TEXT, "sans-serif");
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -529,11 +546,8 @@ public class MainActivity extends Activity {
             mostRow.addView(h);
             if (a.pkg.equals(focusedPkg)) refocus = (View) h.getTag();
         }
-        if (pick.isEmpty()) {
-            TextView hint = text("Apps you use most will appear here. Open All apps to start.", 17, MUTED, "sans-serif");
-            hint.setPadding(dp(GLOW), dp(30), 0, dp(30));
-            mostRow.addView(hint);
-        }
+        allAppsButton = card(CARD_W, APP_H, iconContent(R.drawable.ic_apps, "All apps", 38, 19), 0, v -> openAllApps(), null);
+        mostRow.addView(allAppsButton);
         if (refocus != null) { final View f = refocus; f.post(f::requestFocus); }
     }
 
@@ -799,7 +813,7 @@ public class MainActivity extends Activity {
 
     private void buildQuickRow() {
         quickRow.removeAllViews();
-        quickRow.addView(card(CARD_W, QUICK_H, iconContent(R.drawable.ic_broom, "Free up RAM"), 0, v -> freeRam(), null));
+        segment(R.drawable.ic_broom, "Free up RAM", v -> freeRam());
         quick("Settings", R.drawable.ic_settings, component(TV_SETTINGS, ".MainSettings"), new Intent(Settings.ACTION_SETTINGS));
         quick("Network", R.drawable.ic_wifi, component(TV_SETTINGS, ".connectivity.NetworkActivity"), new Intent(Settings.ACTION_WIFI_SETTINGS));
         quick("Picture & Sound", R.drawable.ic_picture, component(TV_SETTINGS, ".device.displaysound.DisplaySoundActivity"), new Intent(Settings.ACTION_DISPLAY_SETTINGS));
@@ -809,9 +823,9 @@ public class MainActivity extends Activity {
     }
 
     private void quick(String title, int iconRes, Intent primary, Intent fallback) {
-        quickRow.addView(card(CARD_W, QUICK_H, iconContent(iconRes, title), 0, v -> {
+        segment(iconRes, title, v -> {
             if (!tryStart(primary)) start(fallback);
-        }, null));
+        });
     }
 
     private static Intent component(String pkg, String cls) {
@@ -957,11 +971,11 @@ public class MainActivity extends Activity {
 
     private static String greetingText() {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        if (h < 5) return "GOOD NIGHT";
-        if (h < 12) return "GOOD MORNING";
-        if (h < 17) return "GOOD AFTERNOON";
-        if (h < 21) return "GOOD EVENING";
-        return "GOOD NIGHT";
+        if (h < 5) return "Good night";
+        if (h < 12) return "Good morning";
+        if (h < 17) return "Good afternoon";
+        if (h < 21) return "Good evening";
+        return "Good night";
     }
 
     private void start(Intent i) {
