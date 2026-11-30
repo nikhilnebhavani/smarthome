@@ -51,3 +51,24 @@ Capture: `captures/tvshare_20261130_154949.pcap` · 30 Nov 2026, 15:49–16:01 I
 
 Vendor apps: Zeasn (launcher, store, deviceportal), Stellamore (guide, factory, hotel, file manager), Droidlogic/Amlogic TV stack.
 Installed by the user: YouTube (TV version), Netflix (**phone** version `com.netflix.mediaclient`), Activity Launcher.
+
+---
+
+# Connectivity & video limits (read over ADB, 30 Nov 2026)
+
+| Area | Finding |
+|---|---|
+| **Wi‑Fi chip** | AltoBeam **ATBM6032x**, a USB Wi‑Fi 4 (802.11n) 1×1 chip, driver `atbm6x3x_wifi_usb` |
+| **Wi‑Fi bands** | **2.4 GHz only** (`wifi_native_supported_sta_bands=1`); no 5 GHz |
+| **Current link** | Home Wi‑Fi, channel 11 (2462 MHz), **RSSI −27 dBm** (very strong), **65 Mbps** link (20 MHz, single stream). Real throughput roughly 20–35 Mbps |
+| **Air quality** | 14 networks visible on 2.4 GHz; ch 11 is shared with neighbours |
+| **Stability** | Ping from Mac: **3 % loss, spikes to 342 ms** (router: 0 % loss). Typical of chip power-saving (`ro.vendor.platform.wifi.suspend=true`) |
+| **Wi‑Fi country code** | CN |
+| **Ethernet** | `eth0` present (stmmac); no cable connected, so the speed is unconfirmed. TXHD2-class chips usually have **10/100 Mbps** |
+| **Bluetooth** | **No Bluetooth hardware.** Android advertises the feature, but there is no adapter (`/sys/class/bluetooth` empty, state OFF, no address); the Wi‑Fi chip is Wi‑Fi-only |
+| **Screen** | Panel **1920×1080 @ 60 Hz**; UI renders at 1280×720, video plays at full 1080p |
+| **Video decoders** | H.264 (1080p), **H.265/HEVC up to 4K 10-bit**, **VP9 10-bit** (no 4K flag), MPEG-2/4, VC-1, AVS. **No AV1** |
+| **CPU / GPU** | 4× Cortex-A53 @ **1.46 GHz**, Mali GPU |
+| **DRM** | Widevine AIDL HAL running with TEE trusted apps, so L1-capable hardware; actual security level and keybox not yet confirmed. Device is **not Netflix/Google certified** |
+
+**Max quality, by bottleneck:** YouTube is capped at **1080p** by the panel (and VP9 has no 4K anyway). Netflix/Prime are capped by **DRM/certification**, likely SD–720p. Network is not the cap when stable (1080p needs ~5–8 Mbps). **512 MB RAM** limits app smoothness and buffering, not resolution.

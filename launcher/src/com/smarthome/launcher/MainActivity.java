@@ -75,6 +75,14 @@ public class MainActivity extends Activity {
     private static final int TEXT = 0xFFF5F5F5, MUTED = 0xFF8C8C8C, ACCENT = 0xFFFFFFFF, GOOD = 0xFFFFFFFF,
             CARD = 0xFF151515, CARD_RAISED = 0xFF1E1E1E, PILL = 0x1AFFFFFF;
 
+    /** Removes colour from app logos and banners so the whole screen stays black & white. */
+    private static final android.graphics.ColorMatrixColorFilter GREYSCALE;
+    static {
+        android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+        m.setSaturation(0f);
+        GREYSCALE = new android.graphics.ColorMatrixColorFilter(m);
+    }
+
     private static final String LIVE_TV_PKG = "com.droidlogic.android.tv";
     private static final String TV_SETTINGS = "com.android.tv.settings";
 
@@ -321,7 +329,7 @@ public class MainActivity extends Activity {
 
     /**
      * A focusable card with its label underneath. Banner apps fill the card with their banner;
-     * others show their icon on a gradient tinted from the icon's own colour.
+     * others show their icon centred. App artwork is shown in greyscale to match the theme.
      */
     private View tile(int wDp, int hDp, Drawable banner, Drawable icon, boolean tintIcon, int bg,
                       String title, String sub, View.OnClickListener click, View.OnLongClickListener longClick) {
@@ -345,6 +353,7 @@ public class MainActivity extends Activity {
             ImageView iv = new ImageView(this);
             iv.setImageDrawable(banner);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setColorFilter(GREYSCALE);
             card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         } else {
             LinearLayout inner = new LinearLayout(this);
@@ -354,6 +363,7 @@ public class MainActivity extends Activity {
                 ImageView iv = new ImageView(this);
                 iv.setImageDrawable(icon);
                 if (tintIcon) iv.setImageTintList(ColorStateList.valueOf(TEXT));
+                else iv.setColorFilter(GREYSCALE);
                 int s = hDp >= APP_H ? 52 : 30;
                 inner.addView(iv, new LinearLayout.LayoutParams(dp(s), dp(s)));
             }
