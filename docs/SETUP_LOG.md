@@ -1,0 +1,101 @@
+# Setup log: what we did, in order, and why
+
+A plain-language history of the project (30 Nov – 1 Dec 2026). For the current state only, read
+[SYSTEM.md](SYSTEM.md).
+
+## Day 1 — 30 November 2026
+
+### 1. Is it really a 2 GB Google TV?
+- Connected over the network with ADB (the TV had network debugging available and no approval prompt).
+- `tv_check.sh` read the real specs: **512 MB RAM, 4 GB storage, plain Android 14 with a Zeasn launcher,
+  no Google services.** The "Google TV" and "2 GB" claims are false. The Pikashow app seen on the TV came
+  from the Zeasn store, not Google.
+
+### 2. Is it sending our data somewhere?
+- Captured all TV traffic through the Mac (Internet Sharing over USB-C Ethernet + `tv_capture*.sh`,
+  analysed with `tv_analyse.sh`).
+- Result ([TV_TRAFFIC_REPORT.md](../TV_TRAFFIC_REPORT.md)): Zeasn uploads telemetry **every minute** to
+  `log.saas.zeasn.tv`, even when idle. Google ad traffic matched YouTube's own ads (guest mode).
+  No sign of malware.
+
+### 3. Full backup first
+- `tv_backup_ondevice.sh` copied **all 25 partitions** to the external hard disk with checksums, verified OK.
+  (A first attempt was corrupted by running twice and unplugging the disk; a lock file now prevents that.)
+- The disk is kept offline as `TV_BACKUP`. Nothing about the firmware can be lost.
+
+### 4. Debloat
+- Disabled 20 bloat/telemetry packages (`debloat_list.txt`); undo with `debloat_undo.sh`.
+- Disabled the vendor OTA updater so an update can't undo our work.
+
+### 5. Our own launcher
+- Built `launcher/` without Gradle (aapt2 → javac (JDK 11) → d8 → zipalign → apksigner).
+- Tested first in an emulator made to behave like the TV: AVD `AudioozSim`, AOSP userdebug, low-RAM mode,
+  memory locked down to ~512 MB with `sim/limit_ram.sh`.
+- Problem: the vendor kept resetting the home app to Zeasn and killing our apps.
+  Fix: removed the Zeasn launcher for user 0, gave our launcher the HOME role, and added our apps to the
+  vendor power-service whitelist (original kept as `.orig`).
+
+### 6. Phone remote (TV Bridge)
+- The TV remote has no voice/typing, so we built `tvbridge/`: an accessibility service with a small web
+  server. The phone opens a web page; it can press keys, type (phone keyboard and dictation), launch apps,
+  switch inputs and free RAM. Uses almost no TV memory.
+- It is signed with the **public AOSP test platform key**, because this firmware is signed with the same key;
+  that grants permission to inject key presses.
+- Pairing uses a PIN shown on the TV; the phone keeps a token.
+
+### 7. App store choice
+- No Play Store and the TV can't be Google-certified. Chose **Aurora Store** (open source, from F-Droid):
+  it downloads the original files from Google Play anonymously. Installed only after the Zeasn store was no
+  longer needed. Activity Launcher (a temporary tool) was uninstalled.
+
+### 8. Design and boot sequence
+- Black-and-white theme; app logos keep their colours and glow in their own colour when selected.
+- Boot: rounded "N" logo, then the animation "N → Nebhavani's TV". Three places were replaced:
+  the `logo` partition (only the `bootup` image, CRC checked, round-trip verified), the second logo
+  and the boot animation in `odm_ext`. Originals kept.
+- Several redesigns; final home design = silk background, brand, greeting, clock, Most used (5 + All apps),
+  Inputs, Quick settings as one panel.
+
+### 9. Network
+- Wi-Fi is 2.4 GHz only, flaky (packet loss, spikes). Moved the TV to **Ethernet** and turned Wi-Fi off for
+  good. Disabled the Bluetooth software too (the TV has no Bluetooth chip; it only slowed boot). Boot ≈ 39 s.
+
+### 10. Published
+- Code pushed to GitHub `nikhilnebhavani/smarthome` (public). The home Wi-Fi name was scrubbed from history
+  first. Backups, captures, APKs and keys are never committed.
+
+## Day 2 — 1 December 2026
+
+### 11. Phone remote feedback
+- Every button now shows Sending… / ✓ Sent / ⚠ Not delivered · Tap to retry, and the TV only answers after
+  the key was actually injected.
+
+### 12. Aurora checked
+- Aurora on the TV is byte-for-byte the F-Droid file with F-Droid's signature: **genuine**.
+- Its crashes ("Key … was already used", "backstack cannot be empty") are bugs inside Aurora 4.8.4 itself
+  (e.g. Prime Video listed twice). Its search button is a small floating 🔍 made for touchscreens.
+- Workaround we now use: open an app's page directly with a link (see [APPS.md](APPS.md)).
+
+### 13. Streaming apps
+- **YouTube TV** updated to 7.32 via Aurora.
+- **Netflix** was the hard one:
+  - Google Play refuses to deliver Netflix to uncertified devices (Aurora gets "version 0, 0 B").
+  - The Netflix **TV** app (`com.netflix.ninja` 13.2.4) from APKMirror — verified Netflix + Google Play
+    signatures — installed but **crashes ~6 s after opening every time** (Netflix's graphics engine trips
+    Android's file-descriptor checker; the TV lacks the Netflix partner config that certified TVs have).
+    Not fixable from our side. Uninstalled.
+  - Final: the Netflix **phone** app 9.23 from the Zeasn store (store turned on for a few minutes, then
+    removed again). Signature verified as Netflix's. It works; quality is limited (≈480p–720p) because
+    the TV is not certified.
+- **Prime Video TV**, **JioHotstar TV** and **Xstream Play – Android TV** installed via Aurora. All open.
+- APKMirror's "verify you are human" check blocks automated downloads; it needs a human click.
+
+### 14. The pointer problem
+- A pointer appeared in some apps: the vendor's "mouse mode" (`com.example.virtualkey`), toggled by the
+  **blue** key. Disabled it, but the system was still in mouse state, so arrows did nothing and no highlight
+  showed. Found the switch in the TV's code (`sys.keymouse.state` = `key`/`mouse`) and set it back to `key`.
+  See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+### 15. Security audit
+- Full check of ports, connections, permissions, certificates, proxy/VPN and system settings.
+  Results and open items in [SECURITY.md](SECURITY.md).

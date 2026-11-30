@@ -15,6 +15,16 @@ Everything here runs on the TV's own hardware. No cloud and no accounts.
   <img src="bootscreen/preview.gif" width="360" alt="Boot animation">
 </p>
 
+## Documentation
+
+| Doc | Read it for |
+|---|---|
+| [docs/SYSTEM.md](docs/SYSTEM.md) | How the TV is set up and runs **right now**, every change made |
+| [docs/SETUP_LOG.md](docs/SETUP_LOG.md) | The full story, step by step |
+| [docs/APPS.md](docs/APPS.md) | Installing/updating apps, why Netflix is the phone version |
+| [docs/SECURITY.md](docs/SECURITY.md) | Security audit and open items |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Known problems and fixes |
+
 ## What's here
 
 | Folder | What it is |
@@ -60,7 +70,7 @@ Then on a phone on the same network, open `http://<tv-ip>:8080`, pair with the c
 | Change | Undo |
 |---|---|
 | Home app is this launcher; Zeasn launcher and Zeasn store removed for user 0 | `debloat_undo.sh` (`cmd package install-existing …`) |
-| 21 bloat/tracking packages and the Bluetooth stack disabled (no Bluetooth chip) | `debloat_undo.sh` |
+| 20 bloat/tracking packages, the Bluetooth stack (no Bluetooth chip) and the vendor mouse-mode pointer disabled | `debloat_undo.sh` |
 | Vendor power service whitelist (`/mnt/vendor/odm_ext/etc/tvconfig/whitelist_config.xml`) lists both apps so they aren't force-stopped on app switches | Original kept on the TV as `whitelist_config.xml.orig` |
 | Boot animation and second logo in `/mnt/vendor/odm_ext/…` | Originals in `tv_backup/odm_ext_originals/` (local, not in git) |
 | First power-on logo: `logo` partition rebuilt with `amlres.py`, only the `bootup` item replaced | `dd` the original `tv_backup/partitions/logo.img` back to `/dev/block/by-name/logo` as root |

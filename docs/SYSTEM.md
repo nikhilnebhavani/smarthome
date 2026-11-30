@@ -1,0 +1,101 @@
+# System: how the TV is set up and how it runs today
+
+Last updated: **1 December 2026**. This is the single place to read the TV's *current* state.
+For the story of how we got here, see [SETUP_LOG.md](SETUP_LOG.md).
+
+## 1. The hardware (what the TV really is)
+
+| | Box says | Reality |
+|---|---|---|
+| Brand / model | Audiooz "Google TV" | Board `t950s_be30aj_512m`, model `JV547R43` |
+| Chip | — | Amlogic T950S (`txhd2`), 4× Cortex-A53 @ 1.46 GHz, Mali GPU |
+| RAM | 2 GB | **512 MB** (471 MB usable, `ro.config.low_ram=true`) |
+| Storage | 16 GB | **4 GB eMMC**, about 1.7 GB for apps (`/data`) |
+| OS | Google TV | **Plain Android 14** (AOSP, `userdebug`, `test-keys`), security patch **2023-10-05** |
+| Google services | Yes | **None.** No Play Store, no Play Services, not Google- or Netflix-certified |
+| Screen | 1080p | Panel 1920×1080 @ 60 Hz; the UI renders at 1280×720 and video plays at 1080p |
+| Network | — | Ethernet 10/100 (in use); Wi-Fi 2.4 GHz only (turned off); **no Bluetooth chip** |
+| Video | — | H.264, H.265/HEVC (4K 10-bit), VP9 10-bit, no AV1. Widevine DRM present |
+| Bootloader | — | **Unlocked** (verified boot `orange`) |
+
+Full details: [../TV_TRAFFIC_REPORT.md](../TV_TRAFFIC_REPORT.md).
+
+## 2. How to reach the TV from the Mac
+
+- TV address: **192.168.1.130** on Ethernet (fixed by the router). ADB port **5555**, no approval prompt.
+- `adb connect 192.168.1.130:5555` then `adb -s 192.168.1.130:5555 shell …`
+- `./adbr.sh '<command>'` runs a command with automatic reconnect/retry.
+- `adb root` works (full root); `adb unroot` goes back. ADB was left **non-root** after the Netflix test.
+- If you get "No route to host": `adb kill-server && adb connect 192.168.1.130:5555`.
+
+## 3. What happens when the TV turns on
+
+1. **Power-on logo** (from the `logo` partition, item `bootup`): our "N" mark. Built by `bootscreen/amlres.py`.
+2. **Second logo** (`/mnt/vendor/odm_ext/logo_files/bootup_stm.bmp`): the same mark.
+3. **Boot animation** (`/mnt/vendor/odm_ext/etc/tvconfig/bootanimation.zip`): N traces → glides → "ebhavani's TV" rises in → light sweep until Android is ready. Made by `bootscreen/make_bootscreen.py`.
+4. Android starts (about **39 s** total). Our **launcher** is the home app (it holds the HOME role).
+5. **TV Bridge** starts (boot receiver re-enables its accessibility service) and serves the phone remote on port **8080**.
+
+Originals of everything replaced in steps 1–3 are on the Mac in `tv_backup/` (not in git) and in the full
+partition backup on the external hard disk (`TV_BACKUP`).
+
+## 4. Our two apps
+
+| App | Package | Version | What it does |
+|---|---|---|---|
+| Launcher | `com.smarthome.launcher` | 4.0 (code 16) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. |
+| TV Bridge | `com.smarthome.tvbridge` | 3.0 (code 11) | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. |
+
+Phone remote: on a phone on the home network open `http://192.168.1.130:8080`, enter the PIN shown on the TV,
+then *Add to Home Screen*.
+
+Build and install commands: see [../README.md](../README.md). Builds use **JDK 11** and no Gradle.
+
+## 5. Apps installed (1 Dec 2026)
+
+| App | Package | Version | Source |
+|---|---|---|---|
+| Aurora Store | `com.aurora.store` | 4.8.4 | F-Droid (verified: identical file, F-Droid signature) |
+| YouTube (TV) | `com.google.android.youtube.tv` | 7.32.303 | Google Play via Aurora |
+| Netflix (**phone** version) | `com.netflix.mediaclient` | 9.23.0 | Zeasn store (used once, then removed again). Verified Netflix signature |
+| Prime Video (TV) | `com.amazon.amazonvideo.livingroom` | 6.24.13 | Google Play via Aurora |
+| JioHotstar (TV) | `in.startv.hotstar` | 26.11.09.3 | Google Play via Aurora |
+| Xstream Play (TV) | `tv.airtel.xstream.tvapp` | 1.42.4 | Google Play via Aurora |
+
+Why Netflix is the phone version, and how to install/update apps: [APPS.md](APPS.md).
+
+## 6. Every change made to the stock firmware
+
+| Change | Where | Undo |
+|---|---|---|
+| 20 bloat/telemetry packages disabled | `debloat_list.txt` | `debloat_undo.sh` |
+| Bluetooth stack disabled (`com.android.bluetooth`, no chip) | package | `debloat_undo.sh` |
+| Vendor mouse-mode pointer disabled (`com.example.virtualkey`) | package | `debloat_undo.sh` |
+| Zeasn launcher removed for user 0; our launcher is HOME | package + role | `debloat_undo.sh` |
+| Zeasn app store removed for user 0 | package | `debloat_undo.sh` |
+| Usage access for the launcher | `appops set com.smarthome.launcher GET_USAGE_STATS allow` | `appops … default` |
+| TV Bridge accessibility service on | `settings secure enabled_accessibility_services` | Settings → Accessibility |
+| Power-service whitelist includes both our apps (otherwise the vendor kills them on every app switch) | `/mnt/vendor/odm_ext/etc/tvconfig/whitelist_config.xml` | copy `whitelist_config.xml.orig` back (kept on TV) |
+| Boot animation + second logo | `/mnt/vendor/odm_ext/…` | originals in `tv_backup/odm_ext_originals/` |
+| Power-on logo (`logo` partition, `bootup` item only) | `/dev/block/by-name/logo` | `dd` `tv_backup/partitions/logo.img` back as root |
+| Wi-Fi off for good, Ethernet only | `persist.stm.wifi.isenable=false` | `setprop persist.stm.wifi.isenable true` |
+
+Not changed: system partition, kernel, bootloader. The vendor OTA updater is disabled so an update cannot
+overwrite these changes (the firmware is not getting updates anyway).
+
+## 7. Vendor quirks you need to know
+
+- **DroidLogicPowerService** force-stops any background app not in its whitelist every time the foreground app
+  changes. That is why our apps are whitelisted. Normal apps (YouTube etc.) restart when opened, which is fine.
+- **The vendor re-enables things at boot** if they are only *disabled*. Zeasn's launcher and store had to be
+  *removed for user 0* (`pm uninstall -k --user 0`) instead.
+- **Blue remote key = mouse mode.** The framework switches `sys.keymouse.state` to `mouse` and turns the arrow
+  keys into pointer moves. With the pointer app disabled this looks like "arrows do nothing and nothing is
+  highlighted". Fix: press **blue** again, or `adb shell setprop sys.keymouse.state key`, or restart the TV.
+- **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
+  *Free up RAM* in Quick settings or the phone remote.
+
+## 8. Security state
+
+See [SECURITY.md](SECURITY.md) for the audit of 1 Dec 2026 and the open items (the important one: the TV
+has a public IPv6 address, so the router's IPv6 firewall must block incoming connections).
