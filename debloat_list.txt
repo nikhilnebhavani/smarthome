@@ -22,3 +22,5 @@ com.android.companiondevicemanager                # Companion device pairing (ph
 
 # Removed for user 0 (still in /system), not just disabled: the firmware re-enables it at boot.
 # com.zeasn.launcher                              # Zeasn home screen (ads + telemetry); replaced by Smart Home launcher
+# zeasn.open.technical.tv.store                   # Zeasn app store; removed for user 0 after Aurora Store was installed
+# de.szalkowski.activitylauncher                  # our temporary tool; uninstalled (APK kept in apks/)
