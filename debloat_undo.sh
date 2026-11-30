@@ -21,3 +21,6 @@ cd "$(dirname "$0")"
 ./adbr.sh 'pm enable com.android.hotspot2.osulogin'
 ./adbr.sh 'pm enable com.android.nearby.halfsheet'
 ./adbr.sh 'pm enable com.android.companiondevicemanager'
+
+# Bring back the Zeasn launcher (it was removed for user 0, still present in /system) and make it home again
+./adbr.sh 'cmd package install-existing --user 0 com.zeasn.launcher; cmd role add-role-holder --user 0 android.app.role.HOME com.zeasn.launcher'

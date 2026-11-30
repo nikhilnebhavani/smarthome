@@ -19,3 +19,6 @@ com.android.htmlviewer                            # HTML viewer
 com.android.hotspot2.osulogin                     # Passpoint hotspot login
 com.android.nearby.halfsheet                      # Nearby share popups
 com.android.companiondevicemanager                # Companion device pairing (phones/watches)
+
+# Removed for user 0 (still in /system), not just disabled: the firmware re-enables it at boot.
+# com.zeasn.launcher                              # Zeasn home screen (ads + telemetry); replaced by Smart Home launcher
