@@ -28,14 +28,13 @@ New systems get their own top-level folder with a README. Shared Python env: roo
 - TV: `192.168.1.130:5555` (Ethernet), ADB without approval; `adb root` available (left non-root).
 - `./adbr.sh '<cmd>'` = ADB shell with retries. Screenshot: `adb exec-out screencap -p > x.png`.
 - Builds: `launcher/build.sh`, `tvbridge/build.sh` (JDK 11, no Gradle). Versions are set by env
-  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.1 (12).
+  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.2 (13).
 - Open an app page in Aurora: `am start -a android.intent.action.VIEW -d "market://details?id=<pkg>" -p com.aurora.store`
   (the confirm dialog defaults to Cancel: send Right then OK).
 - Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
   Blue key / `input keyevent 483` toggles it; use that (not setprop) when the home screen shows no highlight.
-  TV Bridge 3.1 sends 483 automatically when the launcher/a TV app opens in mouse mode.
-  TV Bridge 3.2 (built 1 Dec, NOT installed yet — owner will say when home): pointer off everywhere unless the
-  user turns it on (blue key or phone "Pointer" button, `/api/pointer`). Install: `adb install -r tvbridge/build/TVBridge.apk`, then test Netflix.
+  TV Bridge 3.2 (installed 1 Dec): pointer off everywhere, Netflix included, unless the user turns it on
+  (blue key or phone "Pointer" button, `/api/pointer`). Firmware's forced mouse mode is reverted in ~0.5 s.
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv/tv_backup/`.
 
