@@ -115,4 +115,15 @@ A plain-language history of the project (30 Nov – 1 Dec 2026). For the current
 - Built on the Mac while away from home, installed the same evening (1 Dec). Tested on the TV:
   opening Netflix → firmware turns mouse mode on → TV Bridge turns it off ~0.5 s later and it stays off;
   blue key (483) → pointer on and stays on; blue again → off; Home with pointer on → back to arrow keys.
-  Still to confirm by the owner: Netflix usable with arrows only, and the phone **Pointer** button.
+  The owner then found Netflix unusable with arrows: nothing looked selected and nothing worked.
+
+### 18. Netflix with arrows + OK (TV Bridge 3.3 → 3.4)
+- Cause: the phone app moves focus invisibly (no highlight) and its main buttons (Play, Search, tabs) can't take
+  key focus at all; it also doesn't scroll a focused poster into view.
+- 3.3 drew a white frame around Android's focused item: fine on "Who's Watching?", useless on the home screen.
+- 3.4 does the navigation itself while Netflix is in front: arrows move the frame to the nearest clickable item
+  in that direction and scroll the row/page; OK clicks it. Needed `flagIncludeNotImportantViews` (else the page
+  list is hidden and Down scrolled rows sideways) and a wait for scroll animations.
+- Found: `adb shell input keyevent` bypasses the accessibility key filter; tested with real key events via
+  `sendevent` to `/dev/input/event0` (IR keypad). Tested: profile pick, home rows Down/Up/Right, opening a title,
+  Back. Not yet tested: the video player and the phone remote's arrows in Netflix.

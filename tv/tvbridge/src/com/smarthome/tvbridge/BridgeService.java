@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -57,9 +58,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * TV Bridge. Android keeps enabled accessibility services running, so this is a cheap way
- * to have an always-available remote server. It only receives window-change events
- * (see res/xml/accessibility.xml): used to find text boxes and to switch the firmware's
- * mouse mode off when a remote-friendly app comes to the front.
+ * to have an always-available remote server. It receives window-change, focus and scroll events
+ * (see res/xml/accessibility.xml): used to find text boxes, to switch the firmware's mouse mode
+ * off, and to draw a focus frame in phone apps (Netflix) that draw no highlight of their own.
  */
 public class BridgeService extends AccessibilityService implements WebServer.Handler {
 
@@ -90,6 +91,17 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         prefs = getSharedPreferences("bridge", MODE_PRIVATE);
         server = new WebServer(PORT, this);
         server.start();
+        // After an update or restart the app in front sends no window event: look it up once.
+        main.postDelayed(() -> {
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null && root.getPackageName() != null && foreground.isEmpty()) {
+                    foreground = root.getPackageName().toString();
+                    startWatching();
+                    refreshFrame();
+                }
+            } catch (Exception ignored) { }
+        }, 1500);
     }
 
     // ------------------------------------------------------------ mouse mode auto-off
@@ -120,7 +132,14 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if (event == null) return;
+        int type = event.getEventType();
+        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED || type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            CharSequence ep = event.getPackageName();
+            if (ep != null && navApp(ep.toString()) && !navBusy.get()) refreshFrame();
+            return;
+        }
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence cs = event.getPackageName();
         if (cs == null) return;
         String pkg = cs.toString();
@@ -134,6 +153,247 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         foreground = pkg;
         if (appChanged) pointerWanted = false;   // a new app always starts with normal arrow keys
         startWatching();
+        refreshFrame();
+    }
+
+    // ------------------------------------------------------------ arrow keys in phone apps
+
+    /**
+     * Netflix's phone app can't be driven by a remote: it draws no highlight and most buttons (Play,
+     * Search, tabs) can't take focus at all. While it is in front and the pointer is off, we take
+     * the arrow and OK keys: arrows move our own white frame to the nearest clickable item in that
+     * direction (scrolling rows/the page at the edge), OK clicks the framed item. Other keys (Back,
+     * Home, volume, blue) pass through untouched.
+     */
+    private static boolean navApp(String pkg) { return pkg.startsWith("com.netflix"); }
+
+    private FocusFrame frame;
+    /** Firmware mouse mode as last seen by the watcher (no frame while the pointer is on). */
+    private volatile boolean mouseOn;
+    /** Our selection, in screen coordinates; null = nothing selected yet. */
+    private volatile Rect navRect;
+    private final ExecutorService nav = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean navBusy = new java.util.concurrent.atomic.AtomicBoolean();
+    /** A key we re-send to the app ourselves: let it through once. */
+    private volatile int passKey;
+    private volatile long passUntil;
+    private final Runnable frameTick = this::frameTick;
+
+    private boolean navActive() {
+        if (!navApp(foreground) || mouseOn) return false;
+        try {   // on-screen keyboard open (search box): leave the keys to it
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows())
+                if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) return false;
+        } catch (Exception ignored) { }
+        return true;
+    }
+
+    private static boolean isNavKey(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT
+                || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_CENTER
+                || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean arrow = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
+                || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+        boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
+                || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (!arrow && !ok) return false;
+        if (k == passKey && SystemClock.uptimeMillis() < passUntil) {
+            if (e.getAction() == KeyEvent.ACTION_UP) passKey = 0;
+            return false;
+        }
+        if (!navActive()) return false;
+        if (e.getAction() == KeyEvent.ACTION_DOWN && !(e.getRepeatCount() > 0 && navBusy.get())) {
+            navBusy.set(true);
+            nav.submit(() -> {
+                try { navKey(k); } catch (Exception ex) { android.util.Log.w("TVBridge", "nav", ex); }
+                finally { navBusy.set(false); }
+            });
+        }
+        return true;
+    }
+
+    private int screenW() { return getResources().getDisplayMetrics().widthPixels; }
+    private int screenH() { return getResources().getDisplayMetrics().heightPixels; }
+
+    private List<SpatialNav.Target> navTargets() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null || !navApp(root.getPackageName().toString()))
+            return Collections.emptyList();
+        return SpatialNav.targets(root, screenW(), screenH());
+    }
+
+    /** The target at our selection: same box, else the one nearest to it. */
+    private SpatialNav.Target current(List<SpatialNav.Target> all) {
+        Rect sel = navRect;
+        if (sel == null) return null;
+        SpatialNav.Target best = null;
+        long bd = Long.MAX_VALUE;
+        for (SpatialNav.Target t : all) {
+            if (SpatialNav.isFullScreen(t.r, screenW(), screenH())) continue;
+            long dx = t.r.centerX() - sel.centerX(), dy = t.r.centerY() - sel.centerY();
+            long d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = t; }
+        }
+        return best;
+    }
+
+    private void select(SpatialNav.Target t) {
+        navRect = t == null ? null : new Rect(t.r);
+        Rect r = navRect;
+        main.post(() -> {
+            if (frame == null) frame = new FocusFrame(this);
+            if (r == null || !navApp(foreground) || mouseOn) frame.hide(); else frame.moveTo(r);
+        });
+    }
+
+    /** Part of the item is cut off at the screen edge (or hidden under Netflix's bottom bar). */
+    private boolean clipped(SpatialNav.Target t, Rect from, int key) {
+        int w = screenW(), h = screenH();
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_DOWN:  return t.r.bottom > h - 70 || t.r.height() < from.height() * 0.6f;
+            case KeyEvent.KEYCODE_DPAD_UP:    return t.r.top < 100 || t.r.height() < from.height() * 0.6f;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return t.r.right >= w - 2 || t.r.width() < from.width() * 0.6f;
+            case KeyEvent.KEYCODE_DPAD_LEFT:  return t.r.left <= 2 || t.r.width() < from.width() * 0.6f;
+        }
+        return false;
+    }
+
+    private void navKey(int k) {
+        List<SpatialNav.Target> all = navTargets();
+        int w = screenW(), h = screenH();
+        SpatialNav.Target cur = current(all);
+        if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            SpatialNav.Target t = cur;
+            if (t == null) for (SpatialNav.Target x : all) if (SpatialNav.isFullScreen(x.r, w, h)) t = x;  // player: show controls
+            if (t == null || !t.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { pass(k); return; }
+            navRect = null;   // the screen usually changes: pick again once it has settled
+            main.post(() -> { if (frame != null) frame.hide(); });
+            revalidateLater(900);
+            return;
+        }
+        if (cur == null) { select(SpatialNav.first(all, w, h)); return; }
+        SpatialNav.Target nx = SpatialNav.next(all, cur.r, k, w, h);
+        boolean fwd = SpatialNav.forward(k);
+        // The list the current item lives in, for this direction (the page for Up/Down, its row for
+        // Left/Right), and whether it can still scroll that way.
+        AccessibilityNodeInfo sc = SpatialNav.scroller(cur, k);
+        boolean canScroll = sc != null && SpatialNav.canScroll(sc, fwd);
+        boolean inList = nx != null && sc != null && SpatialNav.sameList(nx, cur, k);
+        android.util.Log.d("TVBridge", "key " + k + " cur=" + cur.r + " next=" + (nx == null ? null : nx.r)
+                + " list=" + (sc != null) + " canScroll=" + canScroll + " inList=" + inList
+                + " page=" + cur.pageR + " row=" + cur.rowR + " nxPage=" + (nx == null ? null : nx.pageR));
+        // Move straight there when it's a fully shown item of the same list, or when the list has
+        // nothing more that way (only then jump to fixed bars such as Netflix's bottom tabs).
+        if (nx != null && (!canScroll || (inList && !clipped(nx, cur.r, k)))) { select(nx); return; }
+        if (!canScroll) return;   // edge of the screen, nothing to scroll
+        if (inList && k != KeyEvent.KEYCODE_DPAD_UP) {
+            // Ask the app to bring that item fully into view (a small, smooth scroll). Not for Up:
+            // Netflix's list runs under its see-through top bar, so it thinks the item is shown.
+            Rect before = new Rect(nx.r);
+            nx.node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+            SystemClock.sleep(350);
+            Rect after = new Rect();
+            if (nx.node.refresh()) nx.node.getBoundsInScreen(after);
+            if (!after.equals(before) && !after.isEmpty() && !clipped(new SpatialNav.Target(nx.node, after), cur.r, k)) {
+                select(new SpatialNav.Target(nx.node, after));
+                return;
+            }
+        }
+        // Otherwise scroll the list a step and pick again from where the current item moved to,
+        // preferring items of the same list.
+        sc.performAction(fwd ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        // Wait for the scroll animation to finish, then work out how far the list moved, using the
+        // current item or, if it scrolled off screen, the item we were heading to.
+        Rect from = settledAfterScroll(cur, nx, k);
+        all = navTargets();
+        List<SpatialNav.Target> same = new ArrayList<>(), shown = new ArrayList<>();
+        for (SpatialNav.Target t : all) {
+            if (!SpatialNav.sameList(t, cur, k)) continue;
+            same.add(t);
+            if (!clipped(t, from, k)) shown.add(t);   // not half-hidden under the top/bottom bars
+        }
+        SpatialNav.Target again = SpatialNav.next(shown, from, k, w, h);
+        if (again == null) again = SpatialNav.next(same, from, k, w, h);
+        if (again == null) again = SpatialNav.next(all, from, k, w, h);
+        if (again != null) select(again);
+        else { navRect = from; select(current(all)); }
+    }
+
+    /**
+     * Where the current item is after a scroll (possibly off screen). Waits up to ~1.2 s for the
+     * animation to stop. Bounds of an item partly off screen are cut at the edge, so the side
+     * facing away from the scroll is used to measure the distance moved.
+     */
+    private Rect settledAfterScroll(SpatialNav.Target cur, SpatialNav.Target nx, int k) {
+        Rect now = new Rect(), prev = new Rect();
+        SpatialNav.Target probe = cur;
+        for (int i = 0; i < 8; i++) {
+            SystemClock.sleep(150);
+            now.setEmpty();
+            if (cur.node.refresh()) cur.node.getBoundsInScreen(now);
+            probe = cur;
+            if (now.isEmpty() && nx != null) {
+                if (nx.node.refresh()) nx.node.getBoundsInScreen(now);
+                probe = nx;
+            }
+            if (i > 0 && now.equals(prev)) break;
+            prev.set(now);
+        }
+        if (now.isEmpty()) return new Rect(cur.r);
+        if (probe == cur && now.height() >= cur.r.height() - 2 && now.width() >= cur.r.width() - 2) return now;
+        int dx = 0, dy = 0;
+        switch (k) {
+            case KeyEvent.KEYCODE_DPAD_UP:    dy = now.bottom - probe.r.bottom; break;   // list moved down
+            case KeyEvent.KEYCODE_DPAD_DOWN:  dy = now.top - probe.r.top; break;         // list moved up
+            case KeyEvent.KEYCODE_DPAD_LEFT:  dx = now.right - probe.r.right; break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: dx = now.left - probe.r.left; break;
+        }
+        Rect r = new Rect(cur.r);
+        r.offset(dx, dy);
+        return r;
+    }
+
+    /** Re-send a key to the app (we had nothing to do with it). */
+    private void pass(int k) {
+        passKey = k;
+        passUntil = SystemClock.uptimeMillis() + 1500;
+        input.submit(() -> injectKey(k, false));
+    }
+
+    private void refreshFrame() { revalidateLater(250); }
+
+    private void revalidateLater(long ms) {
+        main.removeCallbacks(frameTick);
+        main.postDelayed(frameTick, ms);
+    }
+
+    /** Keep the frame on a real item: after screen changes and every 1.5 s while Netflix is in front. */
+    private void frameTick() {
+        main.removeCallbacks(frameTick);
+        if (!navApp(foreground) || mouseOn) {
+            if (frame != null) frame.hide();
+            return;
+        }
+        if (!navBusy.get()) {
+            nav.submit(() -> {
+                if (navBusy.get()) return;
+                List<SpatialNav.Target> all = navTargets();
+                SpatialNav.Target t = navRect == null ? SpatialNav.first(all, screenW(), screenH()) : current(all);
+                select(t);
+            });
+        }
+        main.postDelayed(frameTick, 1500);
+    }
+
+    private void setMouseOn(boolean on) {
+        if (mouseOn == on) return;
+        mouseOn = on;
+        refreshFrame();
     }
 
     /**
@@ -147,6 +407,7 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         watching = true;
         watcher.submit(() -> {
             String last = getProp("sys.keymouse.state");
+            setMouseOn("mouse".equals(last));
             int quietPolls = 0;
             try {
                 while (quietPolls < 4 || forcesMouse(foreground)) {
@@ -165,6 +426,7 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
                         input.submit(() -> injectKey(KEYCODE_KEYMOUSE_SWITCH, false));
                         now = "key";
                     }
+                    setMouseOn("mouse".equals(now));
                     last = now;
                     quietPolls = SystemClock.uptimeMillis() - lastWindowAt > 3000 ? quietPolls + 1 : 0;
                 }
@@ -182,7 +444,9 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         boolean done = input.submit(() -> injectKey(KEYCODE_KEYMOUSE_SWITCH, false)).get(4, TimeUnit.SECONDS);
         if (!done) return new JSONObject().put("ok", false).put("error", "TV did not accept the key");
         SystemClock.sleep(300);
-        return new JSONObject().put("ok", true).put("pointer", "mouse".equals(getProp("sys.keymouse.state")));
+        boolean now = "mouse".equals(getProp("sys.keymouse.state"));
+        setMouseOn(now);
+        return new JSONObject().put("ok", true).put("pointer", now);
     }
 
     private static String getProp(String name) {
@@ -209,7 +473,12 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         if (server != null) server.stop();
         input.shutdownNow();
         watcher.shutdownNow();
+        nav.shutdownNow();
         main.post(this::hideOverlayNow);
+        main.post(() -> {
+            main.removeCallbacks(frameTick);
+            if (frame != null) frame.remove();
+        });
         super.onDestroy();
     }
 
@@ -243,6 +512,11 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
                 // Reply only after the key has really been pressed on the TV, so the phone's
                 // "Sent" tick means it happened (not just that the request arrived).
                 long t0 = SystemClock.uptimeMillis();
+                if (!longPress && isNavKey(code) && navActive()) {
+                    // Keys we inject don't pass through onKeyEvent, so steer Netflix here directly.
+                    nav.submit(() -> navKey(code)).get(4, TimeUnit.SECONDS);
+                    return WebServer.Response.json(200, new JSONObject().put("ok", true).put("ms", SystemClock.uptimeMillis() - t0));
+                }
                 Future<Boolean> f = input.submit(() -> injectKey(code, longPress));
                 boolean done = f.get(4, TimeUnit.SECONDS);
                 if (!done) return WebServer.Response.json(500, WebServer.err("TV did not accept the key"));

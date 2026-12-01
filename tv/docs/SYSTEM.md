@@ -44,7 +44,7 @@ partition backup on the external hard disk (`TV_BACKUP`).
 | App | Package | Version | What it does |
 |---|---|---|---|
 | Launcher | `com.smarthome.launcher` | 4.0 (code 16) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. |
-| TV Bridge | `com.smarthome.tvbridge` | 3.2 (code 13), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. |
+| TV Bridge | `com.smarthome.tvbridge` | 3.4 (code 28), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. Makes Netflix's phone app usable with arrows + OK (white selection frame). |
 
 Phone remote: on a phone on the home network open `http://192.168.1.130:8080`, enter the PIN shown on the TV,
 then *Add to Home Screen*.
@@ -101,6 +101,15 @@ overwrite these changes (the firmware is not getting updates anyway).
   key → kept. A new app always starts without the pointer. Phone remote gets a **Pointer: on/off** button
   (`POST /api/pointer`; `/api/status` reports `pointer`).
   Lesson learned: disabling the pointer app made Netflix unusable (mouse mode with no pointer).
+- **Arrow keys in Netflix (TV Bridge 3.4):** the phone app draws no highlight and most of its buttons (Play,
+  Search, tabs) can't take key focus. While Netflix is in front, the pointer is off and no on-screen keyboard is
+  open, TV Bridge takes the arrow and OK keys (accessibility key filter; other keys pass through):
+  arrows move a **white frame** to the nearest clickable item in that direction (`SpatialNav.java`), scrolling
+  the row or the page when the next item is cut off or hidden under Netflix's top/bottom bars; the bottom tabs
+  are reached at the end of the page. **OK** clicks the framed item (accessibility click). Phone remote arrows
+  in Netflix go the same way. The service includes "not important" views
+  (`flagIncludeNotImportantViews`): without it Netflix's page list is invisible to it and Down scrolls rows
+  sideways.
 - **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
   *Free up RAM* in Quick settings or the phone remote.
 

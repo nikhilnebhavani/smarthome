@@ -28,13 +28,17 @@ New systems get their own top-level folder with a README. Shared Python env: roo
 - TV: `192.168.1.130:5555` (Ethernet), ADB without approval; `adb root` available (left non-root).
 - `./adbr.sh '<cmd>'` = ADB shell with retries. Screenshot: `adb exec-out screencap -p > x.png`.
 - Builds: `launcher/build.sh`, `tvbridge/build.sh` (JDK 11, no Gradle). Versions are set by env
-  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.2 (13).
+  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.4 (28).
 - Open an app page in Aurora: `am start -a android.intent.action.VIEW -d "market://details?id=<pkg>" -p com.aurora.store`
   (the confirm dialog defaults to Cancel: send Right then OK).
 - Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
   Blue key / `input keyevent 483` toggles it; use that (not setprop) when the home screen shows no highlight.
-  TV Bridge 3.2 (installed 1 Dec): pointer off everywhere, Netflix included, unless the user turns it on
+  TV Bridge 3.2+: pointer off everywhere, Netflix included, unless the user turns it on
   (blue key or phone "Pointer" button, `/api/pointer`). Firmware's forced mouse mode is reverted in ~0.5 s.
+  TV Bridge 3.4: in Netflix (phone app) it takes over arrows/OK (accessibility key filter) and moves its own
+  white frame between clickable items, scrolling rows/page; OK = accessibility click. Code: `SpatialNav.java`,
+  `FocusFrame.java`. `adb shell input keyevent` skips the key filter: to test, send real keys with
+  `sendevent /dev/input/event0 1 <linux code> 1/0` (103 up, 108 down, 105 left, 106 right, 28 OK, 158 back).
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv/tv_backup/`.
 

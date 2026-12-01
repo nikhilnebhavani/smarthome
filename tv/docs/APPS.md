@@ -46,6 +46,8 @@ Updates: open Aurora → *Updates* tab, or use the same link for each app.
   leaving Netflix, TV Bridge switches back to arrow keys automatically (press **blue** if ever stuck).
 - From TV Bridge 3.2 the pointer stays **off** in Netflix too; turn it on only when needed with the **blue** key
   or the phone remote's **Pointer** button.
+- From TV Bridge 3.4 Netflix works with the **arrows + OK**: a white frame shows what is selected (TV Bridge
+  moves it and clicks for Netflix, because the phone app can't do this itself).
 - To reinstall Netflix: temporarily restore the Zeasn store, open Netflix's page in it, press Get, then remove
   the store again:
 
