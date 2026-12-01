@@ -44,6 +44,8 @@ Updates: open Aurora → *Updates* tab, or use the same link for each app.
   needs the Play Store — press **Cancel**.
 - The firmware turns on **mouse mode** inside Netflix: move the pointer with the arrow keys, OK clicks. After
   leaving Netflix, TV Bridge switches back to arrow keys automatically (press **blue** if ever stuck).
+- From TV Bridge 3.2 the pointer stays **off** in Netflix too; turn it on only when needed with the **blue** key
+  or the phone remote's **Pointer** button.
 - To reinstall Netflix: temporarily restore the Zeasn store, open Netflix's page in it, press Get, then remove
   the store again:
 

@@ -101,25 +101,88 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
      * we press the firmware's own toggle key (what the blue button sends) to go back to keys.
      */
     private static final int KEYCODE_KEYMOUSE_SWITCH = 483;
-    private static final Set<String> KEY_MODE_APPS = new HashSet<>(java.util.Arrays.asList(
-            "com.smarthome.launcher", "com.google.android.youtube.tv",
-            "com.amazon.amazonvideo.livingroom", "in.startv.hotstar", "tv.airtel.xstream.tvapp",
-            "com.droidlogic.android.tv", "com.android.tv.settings"));
-    private long lastMouseFix;
+    /** Apps the firmware forces into mouse mode (hard-coded in Task.resumeTopActivityInnerLocked). */
+    private static boolean forcesMouse(String pkg) {
+        return pkg.startsWith("com.netflix") || pkg.startsWith("com.android.chrome");
+    }
+    /** Windows that only pop over the app (keyboard, our PIN overlay): they don't change the foreground app. */
+    private static boolean isOverlay(String pkg) {
+        return pkg.contains("inputmethod") || pkg.equals("com.smarthome.tvbridge") || pkg.equals("android")
+                || pkg.equals("com.android.systemui") || pkg.equals("com.example.virtualkey");
+    }
+
+    /** True only while the user has asked for the pointer (phone "Pointer" button or the blue key). */
+    private volatile boolean pointerWanted;
+    private volatile String foreground = "";
+    private volatile long lastWindowAt, weToggledAt;
+    private final ExecutorService watcher = Executors.newSingleThreadExecutor();
+    private volatile boolean watching;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        CharSequence pkg = event.getPackageName();
-        if (pkg == null || !KEY_MODE_APPS.contains(pkg.toString())) return;
-        input.submit(() -> {
-            SystemClock.sleep(400);   // let the firmware finish its own switching first
-            if (!"mouse".equals(getProp("sys.keymouse.state"))) return;
-            long now = SystemClock.uptimeMillis();
-            if (now - lastMouseFix < 3000) return;   // never toggle back and forth
-            lastMouseFix = now;
-            injectKey(KEYCODE_KEYMOUSE_SWITCH, false);
+        CharSequence cs = event.getPackageName();
+        if (cs == null) return;
+        String pkg = cs.toString();
+        // The pointer's own window and our overlay appear *because of* a switch, so they must not count
+        // as the window change that explains it. The keyboard does count: the firmware flips the mode
+        // when it opens and closes.
+        if (pkg.equals("com.example.virtualkey") || pkg.equals("com.smarthome.tvbridge")) return;
+        lastWindowAt = SystemClock.uptimeMillis();
+        if (isOverlay(pkg)) { startWatching(); return; }
+        boolean appChanged = !pkg.equals(foreground);
+        foreground = pkg;
+        if (appChanged) pointerWanted = false;   // a new app always starts with normal arrow keys
+        startWatching();
+    }
+
+    /**
+     * Polls the firmware's mouse state once a second while an app that the firmware forces into
+     * mouse mode is in front, and a few times after any app change. The firmware's own switches
+     * happen right after a window change; a switch with no window change nearby is the user
+     * pressing the blue key, and is respected.
+     */
+    private void startWatching() {
+        if (watching) return;
+        watching = true;
+        watcher.submit(() -> {
+            String last = getProp("sys.keymouse.state");
+            int quietPolls = 0;
+            try {
+                while (quietPolls < 4 || forcesMouse(foreground)) {
+                    SystemClock.sleep(quietPolls == 0 ? 400 : 1000);
+                    String now = getProp("sys.keymouse.state");
+                    long t = SystemClock.uptimeMillis();
+                    boolean byUs = t - weToggledAt < 2500;
+                    boolean nearWindow = t - lastWindowAt < 2500;
+                    if (!now.equals(last) && !byUs) {
+                        // The state changed and we didn't do it.
+                        if ("mouse".equals(now) && !nearWindow) pointerWanted = true;   // blue key
+                        if ("key".equals(now)) pointerWanted = false;
+                    }
+                    if ("mouse".equals(now) && !pointerWanted && !byUs) {
+                        weToggledAt = t;
+                        input.submit(() -> injectKey(KEYCODE_KEYMOUSE_SWITCH, false));
+                        now = "key";
+                    }
+                    last = now;
+                    quietPolls = SystemClock.uptimeMillis() - lastWindowAt > 3000 ? quietPolls + 1 : 0;
+                }
+            } finally {
+                watching = false;
+            }
         });
+    }
+
+    /** Phone "Pointer" button: toggles the firmware's mouse mode and remembers that the user wants it. */
+    private JSONObject togglePointer() throws Exception {
+        boolean on = !"mouse".equals(getProp("sys.keymouse.state"));
+        pointerWanted = on;
+        weToggledAt = SystemClock.uptimeMillis();
+        boolean done = input.submit(() -> injectKey(KEYCODE_KEYMOUSE_SWITCH, false)).get(4, TimeUnit.SECONDS);
+        if (!done) return new JSONObject().put("ok", false).put("error", "TV did not accept the key");
+        SystemClock.sleep(300);
+        return new JSONObject().put("ok", true).put("pointer", "mouse".equals(getProp("sys.keymouse.state")));
     }
 
     private static String getProp(String name) {
@@ -145,6 +208,7 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     public void onDestroy() {
         if (server != null) server.stop();
         input.shutdownNow();
+        watcher.shutdownNow();
         main.post(this::hideOverlayNow);
         super.onDestroy();
     }
@@ -206,6 +270,7 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
             case "/api/inputs": return WebServer.Response.json(200, inputs());
             case "/api/input": return openInput(r.json().optString("id"));
             case "/api/freeram": return WebServer.Response.json(200, freeRam());
+            case "/api/pointer": return WebServer.Response.json(200, togglePointer());
             case "/api/unpair": {
                 Set<String> t = new HashSet<>(prefs.getStringSet("tokens", Collections.emptySet()));
                 t.remove(token(r));
@@ -501,7 +566,8 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         ActivityManager.MemoryInfo mi = memInfo();
         return new JSONObject().put("ok", true)
                 .put("freeMb", freeMb()).put("totalMb", mi.totalMem >> 20)
-                .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE);
+                .put("model", Build.MODEL).put("android", Build.VERSION.RELEASE)
+                .put("pointer", "mouse".equals(getProp("sys.keymouse.state")));
     }
 
     /** Kernel MemAvailable; ActivityManager's availMem counts locked page cache as free. */

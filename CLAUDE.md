@@ -29,6 +29,8 @@ Project: custom home screen, phone remote and boot sequence for a budget Audiooz
 - Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
   Blue key / `input keyevent 483` toggles it; use that (not setprop) when the home screen shows no highlight.
   TV Bridge 3.1 sends 483 automatically when the launcher/a TV app opens in mouse mode.
+  TV Bridge 3.2 (built 1 Dec, NOT installed yet — owner will say when home): pointer off everywhere unless the
+  user turns it on (blue key or phone "Pointer" button, `/api/pointer`). Install: `adb install -r tvbridge/build/TVBridge.apk`, then test Netflix.
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv_backup/`.
 

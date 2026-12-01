@@ -107,3 +107,10 @@ A plain-language history of the project (30 Nov – 1 Dec 2026). For the current
   press **blue** (keycode 483) if there is no highlight. Then built **TV Bridge 3.1**: when the home screen or a TV
   app comes to the front while mouse mode is on, it presses the toggle key (483) once. Tested: Netflix → mouse
   mode with pointer → Home → arrow keys and highlight back automatically.
+
+### 17. Pointer only when you want it (TV Bridge 3.2, built, not installed yet)
+- The owner doesn't want the pointer in Netflix and wants a shortcut to switch it, like on a phone.
+- TV Bridge 3.2 switches the firmware's automatic pointer off everywhere and keeps it only when the user turns it
+  on (the remote's **blue** key, or the new **Pointer** button in the phone remote's More section).
+- Built on the Mac while away from home; to be installed and tested on the TV later. Open question: how well
+  Netflix's phone app works with arrow keys only (the TV was off, so it couldn't be tested).
