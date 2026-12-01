@@ -11,7 +11,7 @@ Outputs (bootscreen/build/):
   bootup.bmp          1280x720 24-bit power-on logo (identical to animation frame 0)
   bootup_preview.png  / wordmark_preview.png / preview.gif  for review
 
-Usage: .venv/bin/python bootscreen/make_bootscreen.py
+Usage: ../.venv/bin/python bootscreen/make_bootscreen.py
 """
 import io
 import math

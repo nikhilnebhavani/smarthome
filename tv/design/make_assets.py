@@ -6,7 +6,7 @@
   tvbridge/assets/brand.png                 brand mark at 2x (phone remote header)
 
 The brand uses the same rounded "N" and SF Rounded wordmark as the boot animation.
-Usage: .venv/bin/python design/make_assets.py
+Usage: ../.venv/bin/python design/make_assets.py
 """
 import math
 import os

@@ -1,8 +1,13 @@
 # Private / device data: never commit
-tv_backup/
+tv/tv_backup/
+tv/captures/
+tv/dnslogs/
+tv/apks/
 captures/
-dnslogs/
-apks/
+
+# Wi-Fi: real network names and passwords, and generated QR cards
+wifi/networks.json
+wifi/out/
 
 # Signing keys (launcher key is ours; AOSP platform test key is downloaded by the build)
 *.keystore

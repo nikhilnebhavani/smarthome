@@ -1,0 +1,30 @@
+{
+  "networks": [
+    {
+      "label": "Guest Wi-Fi",
+      "ssid": "Example-Guest",
+      "password": "change-me-guest",
+      "security": "WPA",
+      "note": "For visitors. Ask us if it doesn't work."
+    },
+    {
+      "label": "Home Wi-Fi",
+      "ssid": "Example-Home",
+      "security": "WPA",
+      "show_password": false,
+      "note": "Family devices only"
+    },
+    {
+      "label": "Hidden network",
+      "ssid": "Example-Hidden",
+      "password": "change-me-hidden",
+      "security": "WPA",
+      "hidden": true
+    },
+    {
+      "label": "Open hotspot",
+      "ssid": "Example-Open",
+      "security": "OPEN"
+    }
+  ]
+}
