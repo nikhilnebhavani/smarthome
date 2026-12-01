@@ -344,7 +344,8 @@
       chain = chain.then(fn).then((res) => {
         clearTimeout(busyT); clearTimeout(slowT);
         if (btn) { btn.classList.remove('busy', 'fail'); if (!opts.quiet) flash(btn, 'done', 650); }
-        if (--pending === 0) showPill('sent', '✓ ' + (opts.okText || 'Sent'), 900);
+        const ok = typeof opts.okText === 'function' ? opts.okText(res) : opts.okText;
+        if (--pending === 0) showPill('sent', '✓ ' + (ok || 'Sent'), opts.okMs || 900);
         return res;
       }).catch((e) => {
         clearTimeout(busyT); clearTimeout(slowT); pending = Math.max(0, pending - 1);
@@ -498,7 +499,8 @@
     const r = await api('/api/freeram', {}, 10000);
     refreshStatus();
     return r;
-  }, { okText: 'Memory freed' });
+  }, { okMs: 2500, okText: (r) => r && r.freedMb >= 5 ? 'Freed ' + r.freedMb + ' MB · ' + r.freeMb + ' MB free'
+                                   : 'Already clean · ' + ((r && r.freeMb) || '?') + ' MB free' });
   $('#unpair').onclick = () => { api('/api/unpair', {}).catch(() => {}); token = ''; localStorage.removeItem('tvb_token'); showPair(); };
 
   // ---------- tabs ----------

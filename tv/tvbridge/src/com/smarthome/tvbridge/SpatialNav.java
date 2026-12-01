@@ -37,10 +37,10 @@ final class SpatialNav {
         return out;
     }
 
-    /** Returns true if this subtree contains a target. */
-    private static boolean collect(AccessibilityNodeInfo n, List<Target> out, int w, int h, int depth,
-                                   AccessibilityNodeInfo page, Rect pageR, AccessibilityNodeInfo row, Rect rowR) {
-        if (n == null || depth > 40 || !n.isVisibleToUser()) return false;
+    /** Returns the total area of the targets found in this subtree (0 = none). */
+    private static long collect(AccessibilityNodeInfo n, List<Target> out, int w, int h, int depth,
+                                AccessibilityNodeInfo page, Rect pageR, AccessibilityNodeInfo row, Rect rowR) {
+        if (n == null || depth > 40 || !n.isVisibleToUser()) return 0;
         // Walking down from the root is reliable; walking up with getParent() isn't on this TV.
         if (n.isScrollable()) {
             Rect b = new Rect();
@@ -48,21 +48,24 @@ final class SpatialNav {
             if (page == null) { page = n; pageR = b; }
             if (b.width() > b.height() && n != page) { row = n; rowR = b; }
         }
-        boolean childHas = false;
+        long childArea = 0;
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null && collect(c, out, w, h, depth + 1, page, pageR, row, rowR)) childHas = true;
+            if (c != null) childArea += collect(c, out, w, h, depth + 1, page, pageR, row, rowR);
         }
-        if (childHas || !n.isClickable() || !n.isEnabled()) return childHas;
+        if (!n.isClickable() || !n.isEnabled()) return childArea;
         Rect r = new Rect();
         n.getBoundsInScreen(r);
-        if (r.width() < 6 || r.height() < 6) return false;
-        // A clickable that fills the whole screen is a background (e.g. the video surface); keep it
-        // only as a last resort (it's what OK taps when the player controls are hidden).
+        if (r.width() < 6 || r.height() < 6) return childArea;
+        long area = (long) r.width() * r.height();
+        // A clickable box holding other clickable items: keep it only if those items cover little of
+        // it (a Netflix poster with small (i) and ⋮ buttons), not if it is just a wrapper.
+        // Big banners (Netflix's top banner holding Play) stay out, so their buttons are reachable.
+        if (childArea > 0 && (childArea * 2 > area || r.width() > w / 2)) return childArea;
         Target t = new Target(n, r);
         t.page = page; t.pageR = pageR; t.row = row; t.rowR = rowR;
         out.add(t);
-        return true;
+        return childArea + area;
     }
 
     static boolean isFullScreen(Rect r, int w, int h) {
@@ -74,10 +77,14 @@ final class SpatialNav {
      * button), not a small corner icon; ties go to the top-left one.
      */
     static Target first(List<Target> all, int w, int h) {
+        // Prefer the scrolling content (posters, Play) over fixed bars (Netflix's bottom tabs).
+        boolean anyInPage = false;
+        for (Target t : all) if (t.page != null && !isFullScreen(t.r, w, h) && t.r.height() > 24) { anyInPage = true; break; }
         Target best = null;
         long bestArea = -1;
         for (Target t : all) {
             if (isFullScreen(t.r, w, h)) continue;
+            if (anyInPage && (t.page == null || t.r.height() <= 24)) continue;
             long area = (long) t.r.width() * t.r.height();
             boolean better = area > bestArea * 1.05
                     || (area >= bestArea * 0.95 && (t.r.top < best.r.top - 4
@@ -94,6 +101,7 @@ final class SpatialNav {
         for (Target t : all) {
             Rect c = t.r;
             if (c.equals(from) || isFullScreen(c, w, h)) continue;
+            if (from.contains(c)) continue;   // the current poster's own small buttons: move past them
             int major, minor;
             boolean beam;
             switch (key) {
@@ -161,6 +169,40 @@ final class SpatialNav {
                 : AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD;
         for (AccessibilityNodeInfo.AccessibilityAction a : list.getActionList()) if (a.getId() == want.getId()) return true;
         return false;
+    }
+
+    /**
+     * How far the list moved between two snapshots (along the arrow's axis), worked out from items
+     * whose title (content description) appears exactly once in both and is fully shown both times.
+     * Null if no such item exists. Uses the median, so one odd item doesn't matter.
+     */
+    static Integer distanceMoved(List<Target> before, List<Target> after, int key) {
+        boolean vertical = key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        java.util.Map<String, Rect> a = unique(before), b = unique(after);
+        List<Integer> d = new ArrayList<>();
+        for (java.util.Map.Entry<String, Rect> e : a.entrySet()) {
+            Rect r2 = b.get(e.getKey());
+            Rect r1 = e.getValue();
+            if (r2 == null || r1.width() != r2.width() || r1.height() != r2.height()) continue;   // cut off: unreliable
+            d.add(vertical ? r2.top - r1.top : r2.left - r1.left);
+        }
+        if (d.isEmpty()) return null;
+        java.util.Collections.sort(d);
+        return d.get(d.size() / 2);
+    }
+
+    private static java.util.Map<String, Rect> unique(List<Target> list) {
+        java.util.Map<String, Rect> m = new java.util.HashMap<>();
+        java.util.Set<String> dup = new java.util.HashSet<>();
+        for (Target t : list) {
+            if (t.page == null) continue;   // fixed bars don't move: only items in the scrolling page count
+            CharSequence cd = t.node.getContentDescription();
+            if (cd == null || cd.length() < 2) continue;
+            String k = cd.toString();
+            if (m.containsKey(k)) dup.add(k); else m.put(k, t.r);
+        }
+        for (String k : dup) m.remove(k);
+        return m;
     }
 
     static boolean forward(int key) {

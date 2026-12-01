@@ -49,7 +49,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
-import android.widget.Toast;
+import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -891,17 +891,50 @@ public class MainActivity extends Activity {
      */
     private void freeRam() {
         ActivityManager am = getSystemService(ActivityManager.class);
-        long before = availMb(am);
-        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
-            if (!ai.packageName.equals(getPackageName())) am.killBackgroundProcesses(ai.packageName);
+        notice("Freeing memory…", 4000);
+        new Thread(() -> {
+            long before = availMb(am);
+            for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                if (!ai.packageName.equals(getPackageName())) am.killBackgroundProcesses(ai.packageName);
+            }
+            SystemClock.sleep(1200);
+            long after = availMb(am), freed = Math.max(0, after - before);
+            // This TV's own power service already closes background apps whenever you switch apps,
+            // so there is often little left to free: say so instead of "Freed 0 MB".
+            String msg = freed >= 5 ? "Freed " + freed + " MB · " + after + " MB free"
+                    : "Already clean · " + after + " MB free";
+            handler.post(() -> { notice(msg, 3500); updateRam(); });
+        }).start();
+    }
+
+    /**
+     * A short message at the bottom of the screen. This firmware has no SystemUI, and on Android 14
+     * SystemUI is what draws Toasts, so Toasts never appear here.
+     */
+    private TextView noticeView;
+    private final Runnable hideNotice = () -> { if (noticeView != null) noticeView.animate().alpha(0f).setDuration(250); };
+
+    private void notice(String text, long ms) {
+        if (noticeView == null) {
+            noticeView = new TextView(this);
+            noticeView.setTextColor(0xFFFFFFFF);
+            noticeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            noticeView.setPadding(dp(22), dp(12), dp(22), dp(12));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xF0202020);
+            bg.setCornerRadius(dp(24));
+            bg.setStroke(dp(1), 0x40FFFFFF);
+            noticeView.setBackground(bg);
+            noticeView.setAlpha(0f);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            lp.bottomMargin = dp(8);
+            root.addView(noticeView, lp);
         }
-        Toast.makeText(this, "Freeing memory…", Toast.LENGTH_SHORT).show();
-        handler.postDelayed(() -> {
-            long after = availMb(am);
-            Toast.makeText(this, "Freed " + Math.max(0, after - before) + " MB · " + after + " MB free",
-                    Toast.LENGTH_LONG).show();
-            updateRam();
-        }, 1500);
+        noticeView.setText(text);
+        noticeView.bringToFront();
+        noticeView.animate().alpha(1f).setDuration(150);
+        handler.removeCallbacks(hideNotice);
+        handler.postDelayed(hideNotice, ms);
     }
 
     // ---------------------------------------------------------------- artwork helpers
@@ -979,7 +1012,7 @@ public class MainActivity extends Activity {
     }
 
     private void start(Intent i) {
-        if (!tryStart(i)) Toast.makeText(this, "Can't open this", Toast.LENGTH_SHORT).show();
+        if (!tryStart(i)) notice("Can't open this", 2500);
     }
 
     private boolean tryStart(Intent i) {

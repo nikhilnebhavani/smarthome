@@ -43,8 +43,8 @@ partition backup on the external hard disk (`TV_BACKUP`).
 
 | App | Package | Version | What it does |
 |---|---|---|---|
-| Launcher | `com.smarthome.launcher` | 4.0 (code 16) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. |
-| TV Bridge | `com.smarthome.tvbridge` | 3.5 (code 31), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. Makes Netflix's phone app usable with arrows + OK (white selection frame). |
+| Launcher | `com.smarthome.launcher` | 4.1 (code 18) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. Messages (e.g. Free up RAM result) are shown in its own bottom pill: this firmware has no SystemUI, so Android Toasts never appear. |
+| TV Bridge | `com.smarthome.tvbridge` | 3.6 (code 46), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. Makes Netflix's phone app usable with arrows + OK (white selection frame). |
 
 Phone remote: on a phone on the home network open `http://192.168.1.130:8080`, enter the PIN shown on the TV,
 then *Add to Home Screen*.
@@ -78,6 +78,7 @@ Why Netflix is the phone version, and how to install/update apps: [APPS.md](APPS
 | Boot animation + second logo | `/mnt/vendor/odm_ext/…` | originals in `tv_backup/odm_ext_originals/` |
 | Power-on logo (`logo` partition, `bootup` item only) | `/dev/block/by-name/logo` | `dd` `tv_backup/partitions/logo.img` back as root |
 | Wi-Fi off for good, Ethernet only | `persist.stm.wifi.isenable=false` | `setprop persist.stm.wifi.isenable true` |
+| Animations at half length (snappier menus) | `settings put global window_animation_scale / transition_animation_scale / animator_duration_scale 0.5` | same keys back to `1` |
 
 Not changed: system partition, kernel, bootloader. The vendor OTA updater is disabled so an update cannot
 overwrite these changes (the firmware is not getting updates anyway).
@@ -115,8 +116,16 @@ overwrite these changes (the firmware is not getting updates anyway).
   takes it, and toggles the pointer itself (key 483). Pointer stays on only after blue or the phone's Pointer
   button; every other switch to pointer mode is undone within ~0.5 s. The firmware's own blue → 483 mapping in
   `key_map.xml` did not fire. On a new screen the frame starts on the biggest item (profile, poster, Play).
-- **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
-  *Free up RAM* in Quick settings or the phone remote.
+- **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself.
+  The vendor power service (`DroidLogicPowerService`) already kills every non-whitelisted background app on
+  each app switch, so *Free up RAM* usually finds nothing left and says "Already clean · N MB free". It also
+  means apps you leave (e.g. Netflix) always start fresh.
+- **No SystemUI, no touchscreen:** this firmware ships without `com.android.systemui` (so no Toasts, no
+  notification shade) and declares neither `android.hardware.touchscreen` nor `faketouch`, so accessibility
+  gestures (`dispatchGesture`) are always refused. TV Bridge 3.6 therefore scrolls Netflix with accessibility
+  actions only: "show on screen" for the next row (Up accepts a row partly under the see-through top bar
+  rather than jumping a page), whole posters on Continue Watching, the current poster's own (i)/⋮ buttons
+  skipped, start item = biggest item in the page (Play), positions re-read with `clearCache()` after scrolls.
 
 ## 8. Security state
 

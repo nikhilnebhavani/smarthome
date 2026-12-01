@@ -136,3 +136,15 @@ A plain-language history of the project (30 Nov – 1 Dec 2026). For the current
   undone after ~0.4 s), frame starts on the first profile.
 - Hardware read over ADB: Amlogic T950S, 4× Cortex-A53 1.46 GHz (32-bit Android), Mali GPU, 512 MB soldered
   RAM (board name says `512m`), zram 374 MB lz4, UI already at 1280×720. RAM can't be upgraded.
+
+### 20. Faster animations, Free up RAM message, smoother Netflix rows (launcher 4.1, TV Bridge 3.6)
+- Animation scales set to 0.5 (owner asked for faster animations).
+- "Free up RAM does nothing": it did run, but its result was a Toast and this firmware has **no SystemUI**,
+  which draws Toasts on Android 14. Also the vendor power service already kills background apps on every app
+  switch, so there's rarely anything left. Launcher 4.1 shows its own bottom message ("Already clean · N MB
+  free"); the phone remote shows the same result.
+- Smooth drag-scrolling was tried (accessibility gestures) and dropped: the TV declares no touchscreen /
+  faketouch feature, so Android refuses every injected gesture.
+- TV Bridge 3.6 instead: Up/Down move exactly one row (Up takes a row partly under Netflix's see-through top
+  bar instead of jumping a page), whole posters on Continue Watching, start on Play, fresh positions after
+  each scroll (`clearCache()`). Tested Down ×5 and Up ×5 on the home rows.

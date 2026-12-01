@@ -240,6 +240,12 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     private int screenH() { return getResources().getDisplayMetrics().heightPixels; }
 
     private List<SpatialNav.Target> navTargets() {
+        return navTargets(false);
+    }
+
+    /** {@code fresh}: drop Android's cached copy of the screen first (positions go stale after a scroll). */
+    private List<SpatialNav.Target> navTargets(boolean fresh) {
+        if (fresh && Build.VERSION.SDK_INT >= 33) { try { clearCache(); } catch (Exception ignored) { } }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null || !navApp(root.getPackageName().toString()))
             return Collections.emptyList();
@@ -282,8 +288,11 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         return false;
     }
 
+    private volatile long lastNavKeyAt;
+
     private void navKey(int k) {
-        List<SpatialNav.Target> all = navTargets();
+        lastNavKeyAt = SystemClock.uptimeMillis();
+        List<SpatialNav.Target> all = navTargets(true);
         int w = screenW(), h = screenH();
         SpatialNav.Target cur = current(all);
         if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
@@ -300,9 +309,11 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         boolean fwd = SpatialNav.forward(k);
         // The list the current item lives in, for this direction (the page for Up/Down, its row for
         // Left/Right), and whether it can still scroll that way.
-        AccessibilityNodeInfo sc = SpatialNav.scroller(cur, k);
+        // From a fixed bar (Netflix's top/bottom bars) into the page: scroll the target's page.
+        SpatialNav.Target base = cur.page == null && nx != null && nx.page != null ? nx : cur;
+        AccessibilityNodeInfo sc = SpatialNav.scroller(base, k);
         boolean canScroll = sc != null && SpatialNav.canScroll(sc, fwd);
-        boolean inList = nx != null && sc != null && SpatialNav.sameList(nx, cur, k);
+        boolean inList = nx != null && sc != null && SpatialNav.sameList(nx, base, k);
         android.util.Log.d("TVBridge", "key " + k + " cur=" + cur.r + " next=" + (nx == null ? null : nx.r)
                 + " list=" + (sc != null) + " canScroll=" + canScroll + " inList=" + inList
                 + " page=" + cur.pageR + " row=" + cur.rowR + " nxPage=" + (nx == null ? null : nx.pageR));
@@ -310,15 +321,21 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         // nothing more that way (only then jump to fixed bars such as Netflix's bottom tabs).
         if (nx != null && (!canScroll || (inList && !clipped(nx, cur.r, k)))) { select(nx); return; }
         if (!canScroll) return;   // edge of the screen, nothing to scroll
-        if (inList && k != KeyEvent.KEYCODE_DPAD_UP) {
-            // Ask the app to bring that item fully into view (a small, smooth scroll). Not for Up:
-            // Netflix's list runs under its see-through top bar, so it thinks the item is shown.
+        if (inList) {
+            // Ask the app to bring that item fully into view (a small, smooth scroll).
             Rect before = new Rect(nx.r);
             nx.node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
             SystemClock.sleep(350);
             Rect after = new Rect();
             if (nx.node.refresh()) nx.node.getBoundsInScreen(after);
-            if (!after.equals(before) && !after.isEmpty() && !clipped(new SpatialNav.Target(nx.node, after), cur.r, k)) {
+            boolean grew = after.height() > before.height() + 8 || after.width() > before.width() + 8;
+            if (!after.isEmpty() && (grew || !clipped(new SpatialNav.Target(nx.node, after), cur.r, k))) {
+                select(new SpatialNav.Target(nx.node, after));
+                return;
+            }
+            // Up: Netflix's list runs under its see-through top bar, so the row above may already be
+            // "fully shown" as far as the list knows. Take it rather than jumping a whole page.
+            if (k == KeyEvent.KEYCODE_DPAD_UP && !after.isEmpty() && after.height() > 40) {
                 select(new SpatialNav.Target(nx.node, after));
                 return;
             }
@@ -328,11 +345,21 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         sc.performAction(fwd ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
         // Wait for the scroll animation to finish, then work out how far the list moved, using the
         // current item or, if it scrolled off screen, the item we were heading to.
+        List<SpatialNav.Target> beforeScroll = all;
         Rect from = settledAfterScroll(cur, nx, k);
-        all = navTargets();
+        all = navTargets(true);
+        // Netflix reuses poster tiles while scrolling, so the tile we followed may now show another
+        // title. Measure the real distance moved from poster titles instead, when we can.
+        Integer moved = SpatialNav.distanceMoved(beforeScroll, all, k);
+        if (moved != null) {
+            from = new Rect(cur.r);
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) from.offset(0, moved);
+            else from.offset(moved, 0);
+        }
+        android.util.Log.d("TVBridge", "scrolled; moved=" + moved + " from=" + from);
         List<SpatialNav.Target> same = new ArrayList<>(), shown = new ArrayList<>();
         for (SpatialNav.Target t : all) {
-            if (!SpatialNav.sameList(t, cur, k)) continue;
+            if (!SpatialNav.sameList(t, base, k)) continue;
             same.add(t);
             if (!clipped(t, from, k)) shown.add(t);   // not half-hidden under the top/bottom bars
         }
@@ -377,6 +404,10 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
         return r;
     }
 
+    /**
+     * Scrolls the page by a slow one-finger drag of {@code dy} pixels (positive = content moves up),
+     * ending with a short hold so the list doesn't fling. Blocks until done; false if not possible.
+     */
     /** Re-send a key to the app (we had nothing to do with it). */
     private void pass(int k) {
         passKey = k;
@@ -402,7 +433,11 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
             nav.submit(() -> {
                 if (navBusy.get()) return;
                 List<SpatialNav.Target> all = navTargets();
-                SpatialNav.Target t = navRect == null ? SpatialNav.first(all, screenW(), screenH()) : current(all);
+                // Shortly after a new screen (and before any key press) the page is still filling in:
+                // keep choosing the best start item rather than sticking to an early one.
+                long t0 = SystemClock.uptimeMillis();
+                boolean fresh = lastWindowAt > lastNavKeyAt && t0 - lastWindowAt < 6000;
+                SpatialNav.Target t = navRect == null || fresh ? SpatialNav.first(all, screenW(), screenH()) : current(all);
                 select(t);
             });
         }
