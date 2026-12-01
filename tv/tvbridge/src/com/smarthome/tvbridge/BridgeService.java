@@ -127,6 +127,8 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     private volatile boolean pointerWanted;
     private volatile String foreground = "";
     private volatile long lastWindowAt, weToggledAt;
+    /** When the remote's blue key (the firmware's pointer toggle) was last really pressed. */
+    private volatile long blueAt;
     private final ExecutorService watcher = Executors.newSingleThreadExecutor();
     private volatile boolean watching;
 
@@ -197,6 +199,23 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
     @Override
     protected boolean onKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_PROG_BLUE) {
+            // The remote's blue key = pointer on/off. The firmware's own blue -> toggle mapping doesn't
+            // fire reliably, so we do the toggle (the firmware's key 483) and remember it's the user's wish.
+            blueAt = SystemClock.uptimeMillis();
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                new Thread(() -> {
+                    try { togglePointer(); } catch (Exception ex) { android.util.Log.w("TVBridge", "blue", ex); }
+                    startWatching();
+                }).start();
+            }
+            return true;
+        }
+        if (k == KEYCODE_KEYMOUSE_SWITCH) {   // a remote that sends the toggle directly
+            blueAt = SystemClock.uptimeMillis();
+            if (e.getAction() == KeyEvent.ACTION_UP) startWatching();
+            return false;
+        }
         boolean arrow = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
                 || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
         boolean ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
@@ -415,13 +434,14 @@ public class BridgeService extends AccessibilityService implements WebServer.Han
                     String now = getProp("sys.keymouse.state");
                     long t = SystemClock.uptimeMillis();
                     boolean byUs = t - weToggledAt < 2500;
-                    boolean nearWindow = t - lastWindowAt < 2500;
+                    boolean byUser = t - blueAt < 3000;
                     if (!now.equals(last) && !byUs) {
-                        // The state changed and we didn't do it.
-                        if ("mouse".equals(now) && !nearWindow) pointerWanted = true;   // blue key
-                        if ("key".equals(now)) pointerWanted = false;
+                        // The state changed and we didn't do it. Only a real blue-key press counts as
+                        // the user's wish; any other switch to mouse is the firmware (e.g. Netflix opening).
+                        if (byUser) pointerWanted = "mouse".equals(now);
+                        else if ("key".equals(now)) pointerWanted = false;
                     }
-                    if ("mouse".equals(now) && !pointerWanted && !byUs) {
+                    if ("mouse".equals(now) && !pointerWanted && !byUs && !byUser) {
                         weToggledAt = t;
                         input.submit(() -> injectKey(KEYCODE_KEYMOUSE_SWITCH, false));
                         now = "key";

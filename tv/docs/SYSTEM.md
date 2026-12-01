@@ -9,7 +9,7 @@ For the story of how we got here, see [SETUP_LOG.md](SETUP_LOG.md).
 |---|---|---|
 | Brand / model | Audiooz "Google TV" | Board `t950s_be30aj_512m`, model `JV547R43` |
 | Chip | — | Amlogic T950S (`txhd2`), 4× Cortex-A53 @ 1.46 GHz, Mali GPU |
-| RAM | 2 GB | **512 MB** (471 MB usable, `ro.config.low_ram=true`) |
+| RAM | 2 GB | **512 MB**, soldered to the board, not upgradeable (471 MB usable, `ro.config.low_ram=true`; zram swap 374 MB, lz4). Memory chip runs ~70 °C, where the firmware's DDR heat limit kicks in: keep the vents clear |
 | Storage | 16 GB | **4 GB eMMC**, about 1.7 GB for apps (`/data`) |
 | OS | Google TV | **Plain Android 14** (AOSP, `userdebug`, `test-keys`), security patch **2023-10-05** |
 | Google services | Yes | **None.** No Play Store, no Play Services, not Google- or Netflix-certified |
@@ -44,7 +44,7 @@ partition backup on the external hard disk (`TV_BACKUP`).
 | App | Package | Version | What it does |
 |---|---|---|---|
 | Launcher | `com.smarthome.launcher` | 4.0 (code 16) | Home screen: brand, greeting, clock, Ethernet + free-RAM pills, **Most used** (5 apps by real usage + All apps tile), **Inputs** (HDMI 1/2, AV, Live TV), **Quick settings** (Free up RAM, Settings, Network, Picture & Sound, Manage apps, Files). Black/white silk theme; app logos stay in colour and glow in their colour when selected. |
-| TV Bridge | `com.smarthome.tvbridge` | 3.4 (code 28), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. Makes Netflix's phone app usable with arrows + OK (white selection frame). |
+| TV Bridge | `com.smarthome.tvbridge` | 3.5 (code 31), installed 1 Dec | Phone remote. Accessibility service + web server on `:8080`. D-pad/touchpad, typing (phone keyboard + dictation), apps, inputs, Free up RAM. Every press is confirmed by the TV ("Sent ✓" / "Not delivered · Tap to retry"). PIN pairing. Signed with the AOSP test platform key so it may inject keys. Keeps the firmware's pointer (mouse mode) off unless the user turns it on. Makes Netflix's phone app usable with arrows + OK (white selection frame). |
 
 Phone remote: on a phone on the home network open `http://192.168.1.130:8080`, enter the PIN shown on the TV,
 then *Add to Home Screen*.
@@ -110,6 +110,11 @@ overwrite these changes (the firmware is not getting updates anyway).
   in Netflix go the same way. The service includes "not important" views
   (`flagIncludeNotImportantViews`): without it Netflix's page list is invisible to it and Down scrolls rows
   sideways.
+- **Blue key (TV Bridge 3.5):** guessing "user vs firmware" from timing failed when Netflix restarted (it was kept
+  in pointer mode). Now TV Bridge sees the real blue key (`KEYCODE_PROG_BLUE`, raw 401) through its key filter,
+  takes it, and toggles the pointer itself (key 483). Pointer stays on only after blue or the phone's Pointer
+  button; every other switch to pointer mode is undone within ~0.5 s. The firmware's own blue → 483 mapping in
+  `key_map.xml` did not fire. On a new screen the frame starts on the biggest item (profile, poster, Play).
 - **Low memory (512 MB):** heavy apps can push the launcher out of memory; it restarts by itself. Use
   *Free up RAM* in Quick settings or the phone remote.
 

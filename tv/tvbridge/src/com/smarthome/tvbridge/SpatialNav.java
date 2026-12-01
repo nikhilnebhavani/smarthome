@@ -69,13 +69,20 @@ final class SpatialNav {
         return r.width() >= w * 0.95f && r.height() >= h * 0.9f;
     }
 
-    /** The item to select first: the top-left-most one that isn't a full-screen background. */
+    /**
+     * The item to select first on a new screen: the biggest one (a profile, a poster, the Play
+     * button), not a small corner icon; ties go to the top-left one.
+     */
     static Target first(List<Target> all, int w, int h) {
         Target best = null;
+        long bestArea = -1;
         for (Target t : all) {
             if (isFullScreen(t.r, w, h)) continue;
-            if (best == null || t.r.top < best.r.top - 4
-                    || (Math.abs(t.r.top - best.r.top) <= 4 && t.r.left < best.r.left)) best = t;
+            long area = (long) t.r.width() * t.r.height();
+            boolean better = area > bestArea * 1.05
+                    || (area >= bestArea * 0.95 && (t.r.top < best.r.top - 4
+                        || (Math.abs(t.r.top - best.r.top) <= 4 && t.r.left < best.r.left)));
+            if (best == null || better) { best = t; bestArea = Math.max(bestArea, area); }
         }
         return best;
     }

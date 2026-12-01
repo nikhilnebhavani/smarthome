@@ -28,7 +28,7 @@ New systems get their own top-level folder with a README. Shared Python env: roo
 - TV: `192.168.1.130:5555` (Ethernet), ADB without approval; `adb root` available (left non-root).
 - `./adbr.sh '<cmd>'` = ADB shell with retries. Screenshot: `adb exec-out screencap -p > x.png`.
 - Builds: `launcher/build.sh`, `tvbridge/build.sh` (JDK 11, no Gradle). Versions are set by env
-  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.4 (28).
+  `VERSION_CODE` / `VERSION_NAME`. Current: launcher 4.0 (16), TV Bridge 3.5 (31).
 - Open an app page in Aurora: `am start -a android.intent.action.VIEW -d "market://details?id=<pkg>" -p com.aurora.store`
   (the confirm dialog defaults to Cancel: send Right then OK).
 - Mouse mode: firmware forces it on in Netflix (phone app needs a pointer). Keep `com.example.virtualkey` ENABLED.
@@ -39,6 +39,8 @@ New systems get their own top-level folder with a README. Shared Python env: roo
   white frame between clickable items, scrolling rows/page; OK = accessibility click. Code: `SpatialNav.java`,
   `FocusFrame.java`. `adb shell input keyevent` skips the key filter: to test, send real keys with
   `sendevent /dev/input/event0 1 <linux code> 1/0` (103 up, 108 down, 105 left, 106 right, 28 OK, 158 back).
+  TV Bridge 3.5: the blue key (raw 401 = PROG_BLUE, on event0/event1) is taken by TV Bridge, which toggles the
+  pointer itself; pointer is kept only after blue / phone button.
 - Emulator for trials: AVD `AudioozSim` (AOSP userdebug, low_ram), run `sim/limit_ram.sh` after boot.
 - Full firmware backup is offline on the owner's external disk `TV_BACKUP`; partial originals in `tv/tv_backup/`.
 

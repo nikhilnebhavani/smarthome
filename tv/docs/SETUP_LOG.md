@@ -127,3 +127,12 @@ A plain-language history of the project (30 Nov – 1 Dec 2026). For the current
 - Found: `adb shell input keyevent` bypasses the accessibility key filter; tested with real key events via
   `sendevent` to `/dev/input/event0` (IR keypad). Tested: profile pick, home rows Down/Up/Right, opening a title,
   Back. Not yet tested: the video player and the phone remote's arrows in Netflix.
+
+### 19. Pointer came back in Netflix; hardware check (TV Bridge 3.5)
+- After the TV closed Netflix for lack of memory and it was opened again, the pointer stayed on: TV Bridge
+  guessed the firmware's switch was the user's blue key (no window event nearby).
+- 3.5 stops guessing: it sees the real blue key in its key filter and toggles the pointer itself (the
+  firmware's blue → 483 mapping didn't fire). Tested: blue on/off, Netflix force-stop + start (pointer
+  undone after ~0.4 s), frame starts on the first profile.
+- Hardware read over ADB: Amlogic T950S, 4× Cortex-A53 1.46 GHz (32-bit Android), Mali GPU, 512 MB soldered
+  RAM (board name says `512m`), zram 374 MB lz4, UI already at 1280×720. RAM can't be upgraded.
